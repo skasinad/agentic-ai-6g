@@ -1,0 +1,61 @@
+{
+  "seed": 42,
+  "scenario": "normal",
+
+  "n_users": {"urllc": 4, "embb": 10, "mmtc": 6},
+
+  "total_bw_hz": 120e6,
+  "total_power_w": 1.0,
+  "cpu_capacity_hz": 40e9,
+
+  "step_s": 0.01,
+  "episode_steps": 200,
+  "compute_update_interval": 10,
+
+  "noise_psd_dbm_hz": -174.0,
+  "noise_figure_db": 7.0,
+
+  "channel": {
+    "min_dist_m": 50.0,
+    "max_dist_m": 400.0,
+    "pl_at_1km_db": 128.1,
+    "pl_slope_db": 37.6,
+    "shadow_sigma_db": 6.0,
+    "shadow_corr": 0.95
+  },
+
+  "traffic": {
+    "urllc": {"pkt_bits": 1000, "pkts_per_step": 10.0, "active_prob": 1.0},
+    "embb": {"pkt_bits": 12000, "pkts_per_step": 15.0, "active_prob": 1.0},
+    "mmtc": {"pkt_bits": 1000, "pkts_per_step": 2.0, "active_prob": 0.2}
+  },
+
+  "cycles_per_bit": {"urllc": 500.0, "embb": 100.0, "mmtc": 200.0},
+
+  "urllc_delay_target_s": 0.01,
+  "fixed_delay_s": 0.001,
+  "max_delay_s": 0.1,
+
+  "energy_per_cycle_j": 2e-11,
+
+  "scenarios": {
+    "change_step": 100,
+    "urllc_surge_factor": 4.0,
+    "degraded_user_frac": 0.5,
+    "degradation_loss_db": 10.0
+  },
+
+  "reward": {
+    "w_throughput": 1.0,
+    "w_sla": 2.0,
+    "w_energy": 0.2,
+    "w_queue": 0.5,
+    "queue_ref_steps": 10
+  },
+
+  "baseline": {
+    "bw_frac": [0.15, 0.75, 0.05],
+    "power_frac": [0.15, 0.75, 0.05],
+    "compute_frac": [0.15, 0.60, 0.05]
+  }
+}

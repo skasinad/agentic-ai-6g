@@ -233,8 +233,158 @@ The final project will include:
 - Final project report
 - Instructions for running and reproducing the experiments
 
+## Simulation Environment (Phase 1 Implementation)
+
+This section describes the network simulation that is implemented so far. PPO and the agentic controller are not implemented yet.
+
+### Files
+
+| File | Purpose |
+|---|---|
+| `network_env.py` | The `NetworkEnv` Gymnasium environment |
+| `run_baseline.py` | Fixed allocation baseline, prints results and saves them under `results/` |
+| `config.json` | All simulation parameters, including the random seed |
+| `tests/test_network_env.py` | Correctness tests |
+| `requirements.txt` | Dependencies with versions |
+
+### How to run
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python run_baseline.py --scenario normal
+.venv/bin/python -m pytest tests
+```
+
+`--scenario` can be `normal`, `urllc_surge`, or `channel_degradation`. `--seed` overrides the seed in `config.json`.
+
+### Default parameters
+
+| Parameter | Value |
+|---|---|
+| Users | 4 URLLC, 10 eMBB, 6 mMTC (configurable) |
+| Total bandwidth | 120 MHz |
+| Total transmit power | 1 W (30 dBm) |
+| Edge server capacity | 40e9 CPU cycles/s |
+| CPU cycles per bit | URLLC 500, eMBB 100, mMTC 200 |
+| Noise | -174 dBm/Hz plus a 7 dB noise figure |
+| Step length / episode length | 10 ms / 200 steps |
+| Compute update interval | every 10 steps |
+| URLLC delay target | 10 ms |
+
+These are starting values that we chose so the network is loaded but not hopeless. They are not taken from a standard or from the WirelessAgent paper, and they may change after PPO testing.
+
+### Actions and observations
+
+The action is 9 numbers between 0 and 1. The first three are bandwidth fractions for URLLC, eMBB, and mMTC, the next three are power fractions, and the last three are edge compute fractions. If the three fractions of a resource add up to more than 1, they are divided by their sum. If they add up to 1 or less they are used as they are, so a controller can leave resources unused.
+
+The compute fractions are only applied on steps 0, 10, 20, and so on. On other steps the compute part of the action is ignored and the last compute split is kept.
+
+The observation has 22 values: arrivals last step per class (3), queue sizes per class (3), average channel gain per class (3), throughput last step per class (3), average delay last step per class (3), URLLC violation fraction (1), current compute split (3), a flag that is 1 when the next action is allowed to change compute (1), time until the next compute update (1), and energy used last step (1). Everything is normalized and clipped to the range 0 to 5. The controller only sees measured values, so it is not told when a scenario change is coming.
+
+### Channel and throughput
+
+Each user gets a random distance from the base station between 50 m and 400 m at reset. The channel gain is
+
+`gain_dB = -(128.1 + 37.6 * log10(d_km) + shadowing_dB + extra_loss_dB)`
+
+Shadowing is log-normal with a 6 dB standard deviation and it changes slowly over time using a first-order autoregressive update with correlation 0.95 per step. There is no fast fading, interference, or mobility.
+
+Within a class, bandwidth and power are split equally between the active users. A user is active when it has data in its queue. The rate of a user is
+
+`R = B * log2(1 + SNR)`, with `SNR = P * gain / (N0 * NF * B)`
+
+where `B` and `P` are the user's share of bandwidth (Hz) and power (W), and `N0 * NF` is the noise density in W/Hz. If `B` or `P` is zero the rate is zero. This is the ideal Shannon rate, not a real physical layer with coding and modulation limits.
+
+### Traffic
+
+Each step, each user is switched on with a probability `active_prob`, and if it is on it generates a Poisson number of fixed-size packets.
+
+| Class | Packet size | Mean packets per step | On probability | Mean rate per user |
+|---|---|---|---|---|
+| URLLC | 1000 bits | 10 | 1.0 | 1 Mbps |
+| eMBB | 12000 bits | 15 | 1.0 | 18 Mbps |
+| mMTC | 1000 bits | 2 | 0.2 | 0.04 Mbps |
+
+Arrivals go into a per-user queue. Whatever is not served in a step stays in the queue. The queues have no size limit and no packets are dropped.
+
+### Edge computing
+
+A class with compute allocation `C` cycles/s can process `C * dt / cycles_per_bit` bits in one step. We assume every bit has to be both transmitted and processed in the same step to count as served. So for each user
+
+`served = min(queue, radio_capacity, compute_share)`
+
+The class compute capacity is shared between its users in proportion to how much each one could send over the air. This is a simplification. A real system would have separate radio and compute queues, and the two stages would add delay one after the other. We combined them into one bottleneck to keep the model easy to follow.
+
+### Latency
+
+The delay of a user is estimated as
+
+`delay = fixed_delay + queue / service_rate`
+
+where `queue` is the backlog including this step's arrivals, `service_rate` is the smaller of the radio and compute capacity in bits/s, and `fixed_delay` is 1 ms. This is the time needed to drain the current backlog at the current service rate. It is a simplified estimate and not an exact packet-level end-to-end delay. The estimate is capped at 100 ms so it stays finite when a user gets no service at all, which means the reported average URLLC delay saturates at 100 ms under heavy overload.
+
+A URLLC user violates the SLA in a step if its delay estimate is above 10 ms. We report the average URLLC delay and the fraction of URLLC users in violation.
+
+### Energy
+
+`energy = transmit_power_used * dt + cycles_processed * energy_per_cycle`
+
+Transmit power counts only for classes that had an active user and a nonzero band in that step. CPU energy counts only for cycles that actually processed data. Energy efficiency is total bits served divided by total energy.
+
+The default `energy_per_cycle` is 2e-11 J. We picked this value so that a fully loaded server costs about the same energy per step (8 mJ) as full transmit power (10 mJ), which makes both parts matter in the tradeoff. A real server would use much more energy per cycle, so this number should not be read as a hardware measurement.
+
+### Reward
+
+`reward = 1.0 * throughput_term - 2.0 * sla_term - 0.2 * energy_term - 0.5 * queue_term`
+
+- `throughput_term` is bits served divided by the average offered load per step, so it is about 1 when the network keeps up with demand.
+- `sla_term` is the fraction of URLLC users above the delay target, from 0 to 1.
+- `energy_term` is energy used divided by the most energy a step can cost, from 0 to 1.
+- `queue_term` is the total queue divided by 10 steps worth of average traffic, capped at 1.
+
+All terms are unitless and roughly between 0 and 1, so the weights show the priorities directly. The SLA weight is the largest because URLLC delay is our main constraint. The energy weight is kept small on purpose. If it were close to the throughput weight, the best policy would be to switch everything off. These weights are a starting point and will be tuned when we train PPO.
+
+### Scenarios
+
+- `normal` uses the default traffic and channel model.
+- `urllc_surge` multiplies the URLLC packet rate by 4 starting at step 100.
+- `channel_degradation` adds 10 dB of extra loss to a random half of the users starting at step 100.
+
+### Fixed baseline results (seed 42)
+
+The baseline always uses bandwidth and power fractions of 0.15 / 0.75 / 0.05 and compute fractions of 0.15 / 0.60 / 0.05 for URLLC / eMBB / mMTC.
+
+| Scenario | Avg throughput (Mbps) | Avg URLLC delay (ms) | URLLC SLA violation rate | Total energy (J) | Energy efficiency (Mbit/J) |
+|---|---|---|---|---|---|
+| normal | 176.15 | 4.31 | 0.0 % | 2.635 | 133.7 |
+| urllc_surge | 172.83 | 41.58 | 50.0 % | 2.690 | 128.5 |
+| channel_degradation | 155.67 | 6.37 | 5.9 % | 2.553 | 122.0 |
+
+### Tests
+
+`tests/test_network_env.py` has 16 tests covering a full episode, the Gymnasium interface, the Stable-Baselines3 environment checker, the three resource budgets, nonnegative and finite values, reproducibility with a seed, the traffic surge, and the effect of a worse channel. The SB3 checker passes with one warning that recommends an action range of -1 to 1. We kept 0 to 1 because the actions are resource fractions.
+
+### Libraries
+
+| Library | Version |
+|---|---|
+| Python | 3.14 |
+| numpy | 2.5.4 |
+| gymnasium | 1.4.0 |
+| stable-baselines3 | 2.9.2 |
+| matplotlib | 3.11.2 |
+| pytest | 9.2.0 |
+
 ## 10. References
 
 T. Jingwen et al., "WirelessAgent: Large language model agents for intelligent wireless networks," China Communications, vol. 23, no. 3, pp. 265-285, March 2026.
 
 This paper will serve as our primary technical reference for developing the agentic AI architecture. We will also document any additional libraries, frameworks, or external code used during implementation.
+
+### References used for the simulation environment
+
+- WirelessAgent paper, https://arxiv.org/abs/2505.01074, and its repository, https://github.com/jwentong/WirelessAgent_R1. We used the general idea of slicing bandwidth between service types based on channel quality and Shannon rates. No code or parameter values were copied from the repository.
+- Gymnasium documentation, "Create a Custom Environment", https://gymnasium.farama.org/introduction/create_custom_env/. Used for the structure of `reset()`, `step()`, and the spaces.
+- Stable-Baselines3 environment checker, https://stable-baselines3.readthedocs.io/en/master/common/env_checker.html. Used to check the environment.
+- 3GPP TR 36.814, "Further advancements for E-UTRA physical layer aspects", Annex A.2, https://www.3gpp.org/ftp/Specs/archive/36_series/36.814/. Source of the macro cell path loss formula `128.1 + 37.6 * log10(d_km)`.

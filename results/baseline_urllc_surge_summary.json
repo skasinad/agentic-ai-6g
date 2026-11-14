@@ -1,0 +1,27 @@
+{
+  "avg_throughput_mbps": 172.83157705708348,
+  "avg_urllc_delay_ms": 41.579987770492295,
+  "urllc_sla_violation_rate": 0.5,
+  "total_energy_j": 2.689706308228334,
+  "energy_efficiency_mbit_per_j": 128.5133447680575,
+  "total_reward": -101.09620415012576,
+  "final_queue_bits": {
+    "urllc": 4100000.0,
+    "embb": 29481845.885832995,
+    "mmtc": 0.0
+  },
+  "controller": "fixed_baseline",
+  "scenario": "urllc_surge",
+  "seed": 42,
+  "action": [
+    0.15,
+    0.75,
+    0.05,
+    0.15,
+    0.75,
+    0.05,
+    0.15,
+    0.6,
+    0.05
+  ]
+}

@@ -374,7 +374,80 @@ The baseline always uses bandwidth and power fractions of 0.15 / 0.75 / 0.05 and
 | gymnasium | 1.4.0 |
 | stable-baselines3 | 2.9.2 |
 | matplotlib | 3.11.2 |
+| torch (installed with stable-baselines3) | 2.15.0 |
 | pytest | 9.2.0 |
+
+## Conventional PPO Controller (Phase 2, Part 1)
+
+This section covers the first part of the PPO work. It is a plain PPO baseline with no memory, planning, or LLM component, so that we can compare it fairly with the agentic controller later.
+
+### How PPO interacts with the network
+
+PPO (Proximal Policy Optimization) learns by trial and error. We use the implementation from Stable-Baselines3 with its standard `MlpPolicy`, which is a small fully connected neural network. Every 10 ms step works like this.
+
+- **State.** PPO reads the 22 observation values from `NetworkEnv` (arrivals, queues, channel quality, last step's throughput and delay, the current compute split, and the compute update flag).
+- **Action.** The network outputs 9 numbers between 0 and 1, the bandwidth, power, and compute fractions for URLLC, eMBB, and mMTC. These go through the same budget checks in `NetworkEnv.step()` as every other controller, so PPO cannot exceed a resource budget.
+- **Reward.** The environment returns the reward described above (throughput minus penalties for URLLC violations, energy, and queues).
+
+PPO collects 1024 steps of experience with its current policy, then updates the neural network so that actions which led to higher reward become more likely, and repeats. During training the actions include random exploration noise. During evaluation we use the deterministic action (the mean of the policy) instead.
+
+### Training setup
+
+| Setting | Value |
+|---|---|
+| Scenario | normal |
+| Policy | MlpPolicy |
+| Learning rate | 0.0003 |
+| Discount factor gamma | 0.99 |
+| Rollout steps | 1024 |
+| Batch size | 64 |
+| Epochs per update | 10 |
+| Seed | 42 |
+| Device | CPU |
+| Training timesteps | 50,176 (250 episodes) |
+
+These are in the `ppo` block of `config.json`. Stable-Baselines3 always finishes a full rollout, so asking for 50,000 timesteps gives 49 rollouts of 1024 steps. No hyperparameter tuning has been done yet.
+
+```bash
+.venv/bin/python train_ppo.py
+```
+
+`train_ppo.py` trains the model, saves it to `models/ppo_normal.zip`, loads it again, and runs one evaluation episode. Every 5000 training steps it also evaluates the current policy on a separate environment using seeds 1042, 1043, and 1044, which training never uses.
+
+| Output | Content |
+|---|---|
+| `models/ppo_normal.zip` | Trained model |
+| `results/ppo_training.csv` | Reward of every training episode and the average of the last 10 episodes |
+| `results/ppo_eval.csv` | Periodic evaluation reward, throughput, URLLC delay, violation rate, and energy |
+| `results/ppo_training.png` | Training graph |
+
+### Initial results
+
+Training took about 32 seconds. The average training episode reward went from about -465 over the first 10 episodes to about +30 over the last 10. The evaluation reward went from -101 at 5,000 steps to +76 at 50,000 steps.
+
+One evaluation episode with the saved and reloaded model (seed 1042) gave
+
+| Metric | Value |
+|---|---|
+| Episode reward | 76.81 |
+| Average throughput | 171.40 Mbps |
+| Average URLLC delay | 1.99 ms |
+| URLLC SLA violation rate | 0.0 % |
+| Total energy | 2.741 J |
+
+This is an initial training run, not a finished model. The reward was still rising when training stopped, and on the same seed the fixed baseline still scores higher (reward about 150). The full comparison, tuning, and the surge and degradation scenarios are the next task.
+
+### Notes for the comparison
+
+- **The fixed baseline leaves capacity unused.** It allocates 95 % of bandwidth, 95 % of power, and 80 % of compute. PPO is free to use 100 %. We left the baseline results unchanged for now, but the comparison should account for this, for example by also running a fixed controller that uses the full budgets.
+- **Training and evaluation rewards are not the same thing.** Training rewards include exploration noise, so they are lower than the deterministic evaluation rewards at the same point in training.
+- **Reward check.** A controller that uses no resources gets about -498 per episode, compared with +120 for the fixed baseline, so PPO cannot score well by saving energy. The energy term can change the reward by at most 40 per episode.
+- **Delay cap.** The 100 ms cap on the delay estimate does not enter the reward, because the reward only uses whether each URLLC user is above the 10 ms target. How bad an overload is shows up through the queue term and the lost throughput. Two limits remain. The queue term stops growing once the total queue is above 10 steps of traffic, and URLLC queues are a small part of that total. We did not change this because PPO trained fine in the normal scenario, but it may matter for the surge scenario.
+- **Action range.** Actions are between 0 and 1, and Stable-Baselines3 clips the policy output into that range. The trained policy currently pushes several outputs to the limit of 1 and relies on the environment to scale them down. It works, but it is something to look at during tuning.
+
+### PPO tests
+
+`tests/test_ppo.py` has 9 tests that run a short training and check that PPO initializes, trains, predicts 9 valid action values, respects the resource budgets, saves and loads, completes an episode after loading, and produces only finite values. Together with the environment tests there are 25 tests.
 
 ## 10. References
 
@@ -388,3 +461,6 @@ This paper will serve as our primary technical reference for developing the agen
 - Gymnasium documentation, "Create a Custom Environment", https://gymnasium.farama.org/introduction/create_custom_env/. Used for the structure of `reset()`, `step()`, and the spaces.
 - Stable-Baselines3 environment checker, https://stable-baselines3.readthedocs.io/en/master/common/env_checker.html. Used to check the environment.
 - 3GPP TR 36.814, "Further advancements for E-UTRA physical layer aspects", Annex A.2, https://www.3gpp.org/ftp/Specs/archive/36_series/36.814/. Source of the macro cell path loss formula `128.1 + 37.6 * log10(d_km)`.
+- Stable-Baselines3 PPO documentation, https://stable-baselines3.readthedocs.io/en/master/modules/ppo.html. Used for the PPO model, its hyperparameters, and saving and loading.
+- Stable-Baselines3 callbacks documentation, https://stable-baselines3.readthedocs.io/en/master/guide/callbacks.html. Used for the evaluation callback in `train_ppo.py`.
+- Stable-Baselines3 Monitor wrapper, https://stable-baselines3.readthedocs.io/en/master/common/monitor.html. Used to record training episode rewards.

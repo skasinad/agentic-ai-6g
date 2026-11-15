@@ -21,12 +21,16 @@ def fixed_action(cfg):
     return np.array(b["bw_frac"] + b["power_frac"] + b["compute_frac"], dtype=np.float64)
 
 
-def run_episode(env, action, seed):
-    #plays one full episode with a constant action and keeps the per step numbers
+def run_episode(env, action, seed, model=None):
+    #plays one full episode and keeps the per step numbers
+    #normally the same fixed action is used every step
+    #if a trained model is passed in, it picks the action from the observation instead
     obs, info = env.reset(seed=seed)
     log = []
     done = False
     while not done:
+        if model is not None:
+            action, _ = model.predict(obs, deterministic=True)
         obs, reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
         log.append({

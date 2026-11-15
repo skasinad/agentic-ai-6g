@@ -1,4 +1,4 @@
-#simplified 6G edge network simulation for ECE 527 group 7
+#simplified 6G edge network simulation
 #one base station, one edge server and three service classes sharing bandwidth, power and compute
 #the environment follows the Gymnasium API so PPO from Stable-Baselines3 can use it later
 

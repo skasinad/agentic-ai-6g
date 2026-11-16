@@ -1,0 +1,7 @@
+run,settings,best_val_reward,best_val_step,final_val_reward,selected
+ppo,initial 50k run,75.66507038100902,50000,75.66507038100902,0
+ppo_a,{'total_timesteps': 200000},82.84995547717456,150000,82.63993909669261,0
+ppo_b,"{'total_timesteps': 200000, 'log_std_init': -1.0}",128.2152544953681,200000,128.2152544953681,1
+ppo_c,"{'total_timesteps': 200000, 'log_std_init': -1.0, 'rescale_actions': True}",117.1929956510527,190000,111.78301324960995,0
+fixed,fixed controller,148.05651417719886,0,148.05651417719886,0
+fixed_full,fixed controller,151.44031330445432,0,151.44031330445432,0

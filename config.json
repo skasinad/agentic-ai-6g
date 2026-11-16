@@ -64,6 +64,18 @@
     "eval_episodes": 3
   },
 
+  "ppo_runs": {
+    "ppo_a": {"total_timesteps": 200000},
+    "ppo_b": {"total_timesteps": 200000, "log_std_init": -1.0},
+    "ppo_c": {"total_timesteps": 200000, "log_std_init": -1.0, "rescale_actions": true}
+  },
+
+  "evaluation": {
+    "val_seeds": [1042, 1043, 1044],
+    "test_seeds": [3000, 3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009],
+    "windows": {"before": [80, 99], "right_after": [100, 119], "later": [150, 199]}
+  },
+
   "baseline": {
     "bw_frac": [0.15, 0.75, 0.05],
     "power_frac": [0.15, 0.75, 0.05],

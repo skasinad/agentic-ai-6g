@@ -9,6 +9,8 @@ import time
 
 import numpy as np
 import torch
+import gymnasium as gym
+from gymnasium import spaces
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -22,6 +24,29 @@ from run_baseline import run_episode, summarize
 
 #the moving average in the csv and the graph is taken over this many episodes
 AVG_WINDOW = 10
+
+
+class ScaleAction(gym.ActionWrapper):
+    #optional wrapper that lets PPO work with actions from -1 to 1
+    #they are shifted into the 0 to 1 fractions that NetworkEnv expects, the env itself is not changed
+    def __init__(self, env):
+        super().__init__(env)
+        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(9,), dtype=np.float32)
+
+    def action(self, action):
+        return (np.clip(action, -1.0, 1.0) + 1.0) / 2.0
+
+
+def make_env(cfg, scenario, rescale=False):
+    env = NetworkEnv(cfg, scenario=scenario)
+    if rescale:
+        env = ScaleAction(env)
+    return env
+
+
+def env_for_model(model, cfg, scenario):
+    #a model trained with the wrapper has -1 as its lowest action, so it needs the wrapper again
+    return make_env(cfg, scenario, rescale=bool(model.action_space.low.min() < 0))
 
 
 def eval_model(model, env, seeds):
@@ -41,11 +66,13 @@ class EvalLog(BaseCallback):
     #every eval_freq training steps this pauses and tests the current policy on the evaluation env
     #it also watches the PPO loss numbers so we notice if anything turns into NaN
 
-    def __init__(self, eval_env, eval_seeds, eval_freq):
+    def __init__(self, eval_env, eval_seeds, eval_freq, best_path):
         super().__init__()
         self.eval_env = eval_env
         self.eval_seeds = eval_seeds
         self.eval_freq = eval_freq
+        self.best_path = best_path
+        self.best_reward = -np.inf
         self.rows = []
         self.bad_stats = []
 
@@ -54,6 +81,10 @@ class EvalLog(BaseCallback):
             row = eval_model(self.model, self.eval_env, self.eval_seeds)
             row["timesteps"] = self.num_timesteps
             self.rows.append(row)
+            #keep a copy of the policy that did best on the validation seeds so far
+            if row["reward"] > self.best_reward:
+                self.best_reward = row["reward"]
+                self.model.save(self.best_path)
             print("  step %6d  eval reward %8.2f  throughput %6.1f Mbps  URLLC delay %6.2f ms  violations %5.1f %%"
                   % (self.num_timesteps, row["reward"], row["throughput_mbps"],
                      row["urllc_delay_ms"], 100.0 * row["urllc_viol_rate"]))
@@ -69,8 +100,10 @@ class EvalLog(BaseCallback):
                 self.bad_stats.append((self.num_timesteps, key))
 
 
-def train(cfg, scenario="normal", timesteps=None, seed=None, model_dir="models", results_dir="results"):
+def train(cfg, scenario="normal", timesteps=None, seed=None, model_dir="models", results_dir="results",
+          name="ppo"):
     hp = cfg["ppo"]
+    rescale = bool(hp.get("rescale_actions", False))
     if timesteps is None:
         timesteps = hp["total_timesteps"]
     if seed is None:
@@ -79,12 +112,17 @@ def train(cfg, scenario="normal", timesteps=None, seed=None, model_dir="models",
     os.makedirs(results_dir, exist_ok=True)
 
     #Monitor is the SB3 wrapper that remembers the total reward of every training episode
-    env = Monitor(NetworkEnv(cfg, scenario=scenario))
+    env = Monitor(make_env(cfg, scenario, rescale))
 
     #evaluation uses its own env and seeds that training never sees
     #the same seeds are reused at every evaluation so the points can be compared with each other
-    eval_env = NetworkEnv(cfg, scenario=scenario)
+    eval_env = make_env(cfg, scenario, rescale)
     eval_seeds = [seed + 1000 + i for i in range(hp["eval_episodes"])]
+
+    #log_std_init sets how much random noise the policy starts with, SB3 uses 0 (std of 1) by default
+    policy_kwargs = None
+    if hp.get("log_std_init") is not None:
+        policy_kwargs = {"log_std_init": float(hp["log_std_init"])}
 
     model = PPO("MlpPolicy", env,
                 learning_rate=hp["learning_rate"],
@@ -92,12 +130,15 @@ def train(cfg, scenario="normal", timesteps=None, seed=None, model_dir="models",
                 n_steps=hp["n_steps"],
                 batch_size=hp["batch_size"],
                 n_epochs=hp["n_epochs"],
+                policy_kwargs=policy_kwargs,
                 seed=seed,
                 device="cpu",
                 verbose=0)
 
     print("Training PPO on the", scenario, "scenario for about", timesteps, "timesteps, seed", seed)
-    callback = EvalLog(eval_env, eval_seeds, hp["eval_freq"])
+    model_path = os.path.join(model_dir, name + "_" + scenario)
+    best_path = model_path + "_best"
+    callback = EvalLog(eval_env, eval_seeds, hp["eval_freq"], best_path)
     start = time.time()
     model.learn(total_timesteps=timesteps, callback=callback)
     train_time = time.time() - start
@@ -118,20 +159,20 @@ def train(cfg, scenario="normal", timesteps=None, seed=None, model_dir="models",
             "time_s": float(times[i]),
         })
 
-    model_path = os.path.join(model_dir, "ppo_" + scenario)
+    #this is the policy at the end of training, the best validation one was saved by the callback
     model.save(model_path)
 
-    with open(os.path.join(results_dir, "ppo_training.csv"), "w", newline="") as f:
+    with open(os.path.join(results_dir, name + "_training.csv"), "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(ep_rows[0].keys()))
         writer.writeheader()
         writer.writerows(ep_rows)
     if callback.rows:
         cols = ["timesteps", "reward", "throughput_mbps", "urllc_delay_ms", "urllc_viol_rate", "energy_j"]
-        with open(os.path.join(results_dir, "ppo_eval.csv"), "w", newline="") as f:
+        with open(os.path.join(results_dir, name + "_eval.csv"), "w", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=cols)
             writer.writeheader()
             writer.writerows(callback.rows)
-    make_plot(ep_rows, callback.rows, scenario, os.path.join(results_dir, "ppo_training.png"))
+    make_plot(ep_rows, callback.rows, scenario, os.path.join(results_dir, name + "_training.png"))
 
     #sanity checks, nothing in the rewards, PPO losses or network weights should be NaN or inf
     weights_ok = all(bool(torch.isfinite(p).all()) for p in model.policy.parameters())
@@ -140,6 +181,8 @@ def train(cfg, scenario="normal", timesteps=None, seed=None, model_dir="models",
     return {
         "model": model,
         "model_path": model_path + ".zip",
+        "best_path": best_path + ".zip",
+        "best_val_reward": float(callback.best_reward),
         "timesteps": int(model.num_timesteps),
         "train_time_s": train_time,
         "episodes": ep_rows,
@@ -173,6 +216,8 @@ def make_plot(ep_rows, eval_rows, scenario, path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scenario", default="normal", choices=SCENARIOS)
+    #name of one of the entries under ppo_runs in config.json, for example ppo_a
+    parser.add_argument("--run", default=None)
     parser.add_argument("--timesteps", type=int, default=None)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--config", default=None)
@@ -181,11 +226,16 @@ def main():
     args = parser.parse_args()
 
     cfg = load_config(args.config)
-    out = train(cfg, args.scenario, args.timesteps, args.seed, args.model_dir, args.results_dir)
+    name = "ppo"
+    if args.run is not None:
+        #a named run starts from the normal ppo settings and overrides a few of them
+        cfg["ppo"].update(cfg["ppo_runs"][args.run])
+        name = args.run
+    out = train(cfg, args.scenario, args.timesteps, args.seed, args.model_dir, args.results_dir, name)
 
     #load the saved file again and play one full episode to prove the saved model really works
     loaded = PPO.load(out["model_path"], device="cpu")
-    test_env = NetworkEnv(cfg, scenario=args.scenario)
+    test_env = env_for_model(loaded, cfg, args.scenario)
     test_seed = out["eval_seeds"][0]
     log = run_episode(test_env, None, test_seed, model=loaded)
     result = summarize(log)
@@ -197,6 +247,7 @@ def main():
     print("  Total training time        %.1f s" % out["train_time_s"])
     print("  First %d episodes average  %.2f" % (AVG_WINDOW, np.mean([r["reward"] for r in ep[:AVG_WINDOW]])))
     print("  Final average train reward %.2f (last %d episodes)" % (ep[-1]["avg_reward"], AVG_WINDOW))
+    print("  Best validation reward     %.2f (saved as %s)" % (out["best_val_reward"], out["best_path"]))
     print("  All values finite          %s" % out["all_finite"])
     print("Loaded model from %s, one evaluation episode with seed %d" % (out["model_path"], test_seed))
     print("  Episode length             %d steps" % len(log))

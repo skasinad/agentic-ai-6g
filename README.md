@@ -449,6 +449,66 @@ This is an initial training run, not a finished model. The reward was still risi
 
 `tests/test_ppo.py` has 9 tests that run a short training and check that PPO initializes, trains, predicts 9 valid action values, respects the resource budgets, saves and loads, completes an episode after loading, and produces only finite values. Together with the environment tests there are 25 tests.
 
+## PPO Evaluation (Phase 2, Part 2)
+
+This section summarizes the longer PPO training and the comparison with the fixed controllers. The full write-up with all tables is in `results/midreview_summary.md`.
+
+### Training configurations
+
+All runs use the normal scenario, seed 42, and the hyperparameters listed in the previous section. Each run is about 200,000 timesteps and is defined under `ppo_runs` in `config.json`.
+
+| Run | Change | Purpose | Best validation reward |
+|---|---|---|---|
+| Initial | 50,176 steps | First model from Part 1 | 75.7 |
+| `ppo_a` | Same settings, 200,704 steps | Check whether more training is enough | 82.8 |
+| `ppo_b` | `log_std_init = -1` | Start with less exploration noise so fewer actions get clipped at 0 and 1 | 128.2 |
+| `ppo_c` | `ppo_b` plus actions rescaled from -1 to 1 | Start from a 50 % allocation instead of 0 | 117.2 |
+
+The validation reward is the average over seeds 1042 to 1044 with deterministic actions. The policy with the best validation reward during each run is saved as `models/<run>_normal_best.zip`. `evaluate.py` picks the run with the highest validation reward, which is `ppo_b`. The initial model is still in `models/ppo_normal.zip`.
+
+The initial model was behind the fixed controller because its URLLC and eMBB outputs were stuck above the action limit of 1. After clipping, URLLC got about 47 % of the bandwidth and eMBB lost throughput. More training alone (`ppo_a`) did not fix it. Starting with less exploration noise did.
+
+```bash
+.venv/bin/python train_ppo.py --run ppo_b
+.venv/bin/python evaluate.py
+.venv/bin/python make_graphs.py
+```
+
+### Comparison setup
+
+- Three controllers. The original fixed controller, a full-budget fixed controller with the same proportions scaled to use 100 % of each resource, and PPO (`ppo_b`).
+- Three scenarios. Normal, URLLC surge, and channel degradation.
+- Ten test seeds, 3000 to 3009, which were not used for training or model selection. The same seed gives every controller the same traffic and channel.
+- Metrics. Throughput, URLLC delay, URLLC SLA violation rate, energy, energy efficiency, episode reward, final queue sizes, and decision time per action.
+
+### Main results (mean over 10 test seeds)
+
+| Scenario | Controller | Throughput (Mbps) | URLLC delay (ms) | SLA violation (%) | Efficiency (Mbit/J) | Reward |
+|---|---|---|---|---|---|---|
+| Normal | Fixed (original) | 178.7 | 4.53 | 0.7 | 135.0 | 119.1 |
+| Normal | Fixed (full budget) | 179.5 | 3.88 | 0.6 | 130.6 | 123.4 |
+| Normal | PPO | 175.3 | 2.30 | 0.1 | 139.5 | 104.7 |
+| URLLC surge | Fixed (original) | 180.2 | 40.66 | 50.6 | 132.6 | -88.0 |
+| URLLC surge | Fixed (full budget) | 182.7 | 22.82 | 50.0 | 128.2 | -77.3 |
+| URLLC surge | PPO | 169.9 | 4.20 | 0.4 | 124.4 | 85.1 |
+| Channel degradation | Fixed (original) | 167.1 | 8.80 | 7.5 | 128.4 | 66.0 |
+| Channel degradation | Fixed (full budget) | 168.3 | 7.96 | 7.2 | 124.4 | 70.3 |
+| Channel degradation | PPO | 161.6 | 3.48 | 3.3 | 131.5 | 68.8 |
+
+PPO is behind the fixed controllers in normal traffic, far ahead in the URLLC surge, and about equal in channel degradation. Standard deviations, queue sizes, and the before and after windows of the adaptation experiment are in `results/midreview_summary.md` and the CSV files.
+
+Decision time was about 0.067 ms per action for PPO and about 0.00004 ms for the fixed controllers on our laptop. These values depend on the computer.
+
+### Known limitations
+
+- PPO gives mMTC no bandwidth, so mMTC traffic is not served. The reward does not notice because mMTC is about 0.1 % of the traffic.
+- During the surge PPO moves power to URLLC but also leaves about a quarter of the bandwidth unused, which hurts eMBB.
+- Each configuration was trained once with a single seed, and `ppo_b` was still improving when training stopped.
+
+### Evaluation tests
+
+`tests/test_evaluation.py` adds 10 tests. They check the full-budget controller, that all controllers get identical traffic for the same seed, that PPO respects the budgets in all three scenarios, that the summary CSV matches the per-episode data, and that the window averages match the step data. There are 35 tests in total.
+
 ## 10. References
 
 T. Jingwen et al., "WirelessAgent: Large language model agents for intelligent wireless networks," China Communications, vol. 23, no. 3, pp. 265-285, March 2026.
@@ -464,3 +524,6 @@ This paper will serve as our primary technical reference for developing the agen
 - Stable-Baselines3 PPO documentation, https://stable-baselines3.readthedocs.io/en/master/modules/ppo.html. Used for the PPO model, its hyperparameters, and saving and loading.
 - Stable-Baselines3 callbacks documentation, https://stable-baselines3.readthedocs.io/en/master/guide/callbacks.html. Used for the evaluation callback in `train_ppo.py`.
 - Stable-Baselines3 Monitor wrapper, https://stable-baselines3.readthedocs.io/en/master/common/monitor.html. Used to record training episode rewards.
+- Stable-Baselines3 custom policy documentation, https://stable-baselines3.readthedocs.io/en/master/guide/custom_policy.html. Used for the `log_std_init` policy setting.
+- Stable-Baselines3 reinforcement learning tips, https://stable-baselines3.readthedocs.io/en/master/guide/rl_tips.html. Source of the advice to rescale actions to the range -1 to 1, which we tested in run `ppo_c`.
+- Gymnasium `ActionWrapper`, https://gymnasium.farama.org/api/wrappers/action_wrappers/. Used for the small action rescaling wrapper in `train_ppo.py`.

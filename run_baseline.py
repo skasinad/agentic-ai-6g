@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import os
+import time
 
 import numpy as np
 import matplotlib
@@ -29,8 +30,11 @@ def run_episode(env, action, seed, model=None):
     log = []
     done = False
     while not done:
+        #time only the part where the controller picks its action, not the network simulation
+        t0 = time.perf_counter()
         if model is not None:
             action, _ = model.predict(obs, deterministic=True)
+        decision_ms = (time.perf_counter() - t0) * 1000.0
         obs, reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
         log.append({
@@ -44,7 +48,15 @@ def run_episode(env, action, seed, model=None):
             "queue_urllc_bits": info["class_queue_bits"][0],
             "queue_embb_bits": info["class_queue_bits"][1],
             "queue_mmtc_bits": info["class_queue_bits"][2],
+            "arrived_bits": float(info["class_arrivals_bits"].sum()),
+            "decision_ms": decision_ms,
         })
+        #fraction of each total budget that every class actually received this step
+        base = env.unwrapped
+        for c in range(3):
+            log[-1]["bw_frac_" + CLASSES[c]] = info["class_bw_hz"][c] / base.total_bw
+            log[-1]["power_frac_" + CLASSES[c]] = info["class_power_w"][c] / base.total_power
+            log[-1]["compute_frac_" + CLASSES[c]] = info["class_compute_hz"][c] / base.cpu_cap
     return log
 
 

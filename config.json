@@ -80,5 +80,13 @@
     "bw_frac": [0.15, 0.75, 0.05],
     "power_frac": [0.15, 0.75, 0.05],
     "compute_frac": [0.15, 0.60, 0.05]
+  },
+
+  "agentic": {
+    "memory_capacity": 500,
+    "top_k": 5,
+    "memory_weight": 1.0,
+    "action_match": 0.15,
+    "max_obs_distance": 2.0
   }
 }

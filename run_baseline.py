@@ -22,22 +22,43 @@ def fixed_action(cfg):
     return np.array(b["bw_frac"] + b["power_frac"] + b["compute_frac"], dtype=np.float64)
 
 
-def run_episode(env, action, seed, model=None):
+def run_episode(env, action, seed, model=None, controller=None):
     #plays one full episode and keeps the per step numbers
-    #normally the same fixed action is used every step
-    #if a trained model is passed in, it picks the action from the observation instead
+    #fixed action: pass the same action every step
+    #PPO: pass model=... and it picks the action from the observation
+    #agentic: pass controller=...; it is reset here, then select_action + reflect each step
+    if model is not None and controller is not None:
+        raise ValueError("pass model or controller, not both")
+
     obs, info = env.reset(seed=seed)
+    if controller is not None:
+        #clears memory so each episode and seed starts with an empty cache
+        controller.reset()
+
     log = []
     done = False
     while not done:
-        #time only the part where the controller picks its action, not the network simulation
+        #time only controller work, not the network simulation
         t0 = time.perf_counter()
-        if model is not None:
+        choice = None
+        if controller is not None:
+            action = controller.select_action(obs)
+            choice = controller.last_choice
+        elif model is not None:
             action, _ = model.predict(obs, deterministic=True)
         decision_ms = (time.perf_counter() - t0) * 1000.0
+
         obs, reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
-        log.append({
+
+        #reflection is part of the agentic controller overhead, timed separately
+        reflect_ms = 0.0
+        if controller is not None:
+            t1 = time.perf_counter()
+            controller.reflect(reward, info, step=len(log))
+            reflect_ms = (time.perf_counter() - t1) * 1000.0
+
+        row = {
             "step": len(log),
             "reward": reward,
             "throughput_mbps": info["throughput_mbps"],
@@ -50,13 +71,18 @@ def run_episode(env, action, seed, model=None):
             "queue_mmtc_bits": info["class_queue_bits"][2],
             "arrived_bits": float(info["class_arrivals_bits"].sum()),
             "decision_ms": decision_ms,
-        })
+            "reflect_ms": reflect_ms,
+            "overhead_ms": decision_ms + reflect_ms,
+        }
+        if choice is not None:
+            row["choice"] = choice
         #fraction of each total budget that every class actually received this step
         base = env.unwrapped
         for c in range(3):
-            log[-1]["bw_frac_" + CLASSES[c]] = info["class_bw_hz"][c] / base.total_bw
-            log[-1]["power_frac_" + CLASSES[c]] = info["class_power_w"][c] / base.total_power
-            log[-1]["compute_frac_" + CLASSES[c]] = info["class_compute_hz"][c] / base.cpu_cap
+            row["bw_frac_" + CLASSES[c]] = info["class_bw_hz"][c] / base.total_bw
+            row["power_frac_" + CLASSES[c]] = info["class_power_w"][c] / base.total_power
+            row["compute_frac_" + CLASSES[c]] = info["class_compute_hz"][c] / base.cpu_cap
+        log.append(row)
     return log
 
 
@@ -64,7 +90,7 @@ def summarize(log):
     total_energy = sum(r["energy_j"] for r in log)
     total_bits = sum(r["served_bits"] for r in log)
     last = log[-1]
-    return {
+    out = {
         "avg_throughput_mbps": float(np.mean([r["throughput_mbps"] for r in log])),
         "avg_urllc_delay_ms": float(np.mean([r["urllc_delay_ms"] for r in log])),
         #fraction of all URLLC user-steps where the delay estimate was over the target
@@ -78,7 +104,15 @@ def summarize(log):
             "embb": float(last["queue_embb_bits"]),
             "mmtc": float(last["queue_mmtc_bits"]),
         },
+        "avg_decision_ms": float(np.mean([r["decision_ms"] for r in log])),
+        "avg_reflect_ms": float(np.mean([r.get("reflect_ms", 0.0) for r in log])),
+        "avg_overhead_ms": float(np.mean([r.get("overhead_ms", r["decision_ms"]) for r in log])),
     }
+    #agentic candidate source counts, when the episode log includes them
+    if "choice" in log[0]:
+        for name in ("ppo", "demand", "memory"):
+            out["n_choice_" + name] = int(sum(1 for r in log if r.get("choice") == name))
+    return out
 
 
 def make_plot(log, env, title, path):

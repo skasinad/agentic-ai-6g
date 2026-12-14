@@ -1,4 +1,4 @@
-## Agentic AI Controller and Final Evaluation (Phase 3)
+## Self-Evolving Agentic AI for 6G Network and Final Evaluation
 
 ### What We Built
 

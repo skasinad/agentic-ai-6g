@@ -1,7 +1,7 @@
 #draws presentation graphs from the csv files that train_ppo.py and evaluate.py saved
 #nothing is simulated in here, so every graph shows exactly the recorded numbers
-#midreview:  python make_graphs.py
-#final:      python make_graphs.py --final
+#run  python make_graphs.py  for the midreview graphs
+#run  python make_graphs.py --final  for the final graphs
 
 import argparse
 import csv
@@ -220,11 +220,11 @@ def make_midreview_graphs(cfg):
     detail_graph(cfg, steps, "channel_degradation", "fig6_degradation_detail.png")
 
 
-# ---------- final experiment graphs ----------
+#final experiment graphs
 
 def final_learning_and_eval_rewards(cfg, summary, outdir):
-    #left: PPO utility versus episode (professor-required learning curve)
-    #right: held-out evaluation episode utilities for the five controllers
+    #left panel is PPO utility versus episode, the learning curve the professor asked for
+    #right panel is the held-out evaluation utility of the five controllers
     n = int(summary[0]["n_seeds"])
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5), facecolor="white")
 
@@ -270,7 +270,7 @@ def final_learning_and_eval_rewards(cfg, summary, outdir):
 def final_adaptation(cfg, steps, outdir):
     #URLLC delay and SLA vs time for surge and degradation, with change marked
     change = cfg["scenarios"]["change_step"]
-    n = 10
+    n = len(cfg["evaluation"]["test_seeds"])
     fig, axes = plt.subplots(2, 2, figsize=(14, 8), sharex="col", facecolor="white")
     panels = [
         (axes[0, 0], "urllc_surge", "urllc_delay_ms", "URLLC delay (ms)", "URLLC surge"),
@@ -301,10 +301,11 @@ def final_adaptation(cfg, steps, outdir):
         if lab not in seen:
             uniq.append((h, lab))
             seen.add(lab)
+    #legend goes under the plots so it can never cover the title
     fig.legend([h for h, _ in uniq], [lab for _, lab in uniq],
-               loc="upper center", ncol=3, fontsize=8, frameon=True)
-    fig.suptitle("Adaptation to unseen network changes (mean of %d test seeds)" % n, y=0.98)
-    fig.tight_layout(rect=[0, 0, 1, 0.90])
+               loc="lower center", ncol=7, fontsize=9, frameon=True)
+    fig.suptitle("Adaptation to unseen network changes (mean of %d test seeds)" % n)
+    fig.tight_layout(rect=[0, 0.05, 1, 1])
     path = os.path.join(outdir, "fig4_adaptation_unseen_change.png")
     fig.savefig(path, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)

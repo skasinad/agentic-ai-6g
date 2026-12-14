@@ -32,7 +32,7 @@ class AgenticController:
     def __init__(self, model=None, model_path=None, cfg=None, use_memory=True,
                  memory_capacity=500, top_k=5, memory_weight=None,
                  action_match=None, max_obs_distance=None):
-        #cfg can be a dict or path; defaults to the project config.json
+        #cfg can be a dict or a path, and it defaults to the project config.json
         if cfg is None or isinstance(cfg, str):
             cfg = load_config(cfg)
         self.cfg = cfg
@@ -63,7 +63,7 @@ class AgenticController:
         self.reset()
 
     def reset(self):
-        #clear episode state; memory is cleared so each episode starts fresh by default
+        #clear the episode state, memory is also cleared so each episode starts fresh
         self.memory.clear()
         self.last_obs = None
         self.last_action = None
@@ -90,7 +90,7 @@ class AgenticController:
         }
 
     def select_action(self, obs):
-        #perceive -> retrieve -> plan -> verify
+        #perceive, retrieve, plan and then verify
         obs = np.asarray(obs, dtype=np.float64).flatten()
         if obs.shape != (OBS_SIZE,):
             raise ValueError("obs must have %d values" % OBS_SIZE)
@@ -204,7 +204,7 @@ class AgenticController:
     def _memory_term(self, action, hits):
         #look through retrieved experiences for similar actions
         #use the env reward directly (it already includes the SLA penalty)
-        #similarity-discounted average: sum(sim * reward) / n_matches
+        #similarity weighted average, sum(sim * reward) / n_matches
         #so a single distant match counts less than an identical match
         if not hits:
             return 0.0
@@ -215,7 +215,7 @@ class AgenticController:
             act_dist = float(np.linalg.norm(action - exp["action"]))
             if act_dist > self.action_match:
                 continue
-            #closer observations count more: similarity = 1 / (1 + distance)
+            #closer observations count more, similarity = 1 / (1 + distance)
             sim = 1.0 / (1.0 + float(obs_dist))
             total += sim * float(exp["reward"])
             n_matches += 1
@@ -225,7 +225,7 @@ class AgenticController:
         return self.memory_weight * (total / n_matches)
 
     def _demand_action(self, perception):
-        #simple explainable planner: give more resources to classes with more demand
+        #simple explainable planner that gives more resources to classes with more demand
         demand = perception["arrivals"] + perception["queues"]
         #if URLLC is already violating or delayed, boost its share
         if perception["sla_viol"] > 0.0 or perception["delays"][0] > 0.1:

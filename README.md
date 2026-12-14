@@ -1,529 +1,381 @@
+## Agentic AI Controller and Final Evaluation (Phase 3)
 
-# Self-Evolving Agentic AI for 6G Network Orchestration
+### What We Built
 
-### ECE 527 - Fall 2026 | Group 7
-University of Massachusetts Amherst
+For the final phase of our project, we implemented an agentic AI controller on top of our existing PPO controller. The idea was to see whether adding memory, planning and reflection to a conventional reinforcement learning controller would help it adapt to changes in the network.
 
-## Project Overview
+We used the same simulation environment from the earlier phases, consisting of 1 base station, 1 edge server and 20 users (4 URLLC, 10 eMBB and 6 mMTC). Each episode consists of 200 steps with each step representing 10 ms.
 
-The goal of this project is to develop an agentic AI controller that can manage network resources in a simulated 6G edge network. As wireless networks become more complex, managing resources efficiently becomes more challenging, especially when different users have different service requirements.
+The agentic controller uses our selected PPO model (`ppo_b`), which was trained for 200,704 timesteps under normal network conditions. The PPO model remains frozen throughout the agentic controller's operation, meaning no additional PPO training takes place.
 
-Traditional resource allocation methods usually follow fixed rules or rely on a trained reinforcement learning policy. While these methods can work well under certain network conditions, their performance may decrease when there are unexpected changes in traffic, channel conditions, or service priorities.
+### How the Agentic Controller Works
 
-For our project, we want to explore whether an agentic AI controller with memory and planning capabilities can handle these changes more effectively. Our approach uses a cache-based memory system where the controller can store previous network conditions and successful strategies. When a similar situation occurs again, the agent can retrieve that information and potentially make a faster decision.
+The implementation is mainly divided into two files:
 
-We will compare our proposed controller against a rule-based approach and a conventional Deep Reinforcement Learning (DRL) controller to evaluate if the additional agentic features actually improve network performance.
+- `memory.py` stores and retrieves past network experiences.
+- `agentic_controller.py` handles the decision making process using PPO, memory and the current network conditions.
 
-## 1. Network Scenario
+At every step, the controller determines how to allocate bandwidth, transmit power and edge computing resources among URLLC, eMBB and mMTC users. This produces an action consisting of 9 resource allocation fractions between 0 and 1.
 
-We plan to simulate a simplified 6G edge network using Python. The initial setup will consist of:
+#### Agentic Decision Making Process
 
-- 1 Base Station
-- 1 Edge Server
-- Approximately 20 users, with the option to vary between 15 and 30
-- Three different network service classes
+The controller goes through five stages:
 
-The three service classes are:
+1. **Perceive:** The controller takes the 22 values from the observation space and separates them into their respective network parameters. These include traffic arrivals, queues, channel quality, throughput, delay, SLA violations, compute allocation, the compute update flag and energy consumption.
 
-**URLLC (Ultra-Reliable Low-Latency Communications):** These users require very low latency and high reliability. The main priority is making sure their delay requirements are satisfied.
+2. **Retrieve:** The controller searches its memory for observations similar to the current network state. Euclidean distance is used to retrieve up to 5 past experiences within a distance of 2.0.
 
-**eMBB (Enhanced Mobile Broadband):** This service focuses on providing high data rates and throughput. Users running applications that require a large amount of data would fall into this category.
+3. **Plan:** The controller generates multiple candidate actions, scores each one and selects the action with the highest score.
 
-**mMTC (Massive Machine-Type Communications):** This service involves a large number of connected devices, such as IoT sensors, that generally transmit smaller amounts of data.
+4. **Verify:** Before applying the selected action, the controller checks whether it meets the resource allocation constraints.
 
-All three service classes will share the available network resources. Since these resources are limited, the controller needs to decide how to distribute them while trying to maintain the required quality of service.
+5. **Reflect:** After the environment executes the action, the controller stores the original observation, the action that was actually applied and the resulting network performance in memory.
 
-## 2. Problem Formulation
+#### Candidate Actions
 
-The main problem we are trying to solve is how to efficiently allocate network resources when network conditions are constantly changing.
+The planning stage considers three types of actions.
 
-Our controller will focus on three resource allocation decisions:
-
-1. **Bandwidth Allocation:** Determine how much bandwidth should be assigned to different users or service classes.
-2. **Transmit Power Allocation:** Adjust transmit power while considering network performance and energy consumption.
-3. **Edge Compute Allocation:** Decide how the available edge server processing capacity should be distributed.
-
-The overall objective is to maximize network throughput while keeping URLLC latency within its required limit. At the same time, we want to avoid unnecessary energy and resource consumption.
-
-There are also several constraints that the controller must follow:
-
-- Total bandwidth allocation cannot exceed the available bandwidth.
-- Total transmit power must remain within the power budget.
-- Edge computing allocations cannot exceed the server's capacity.
-- URLLC traffic should meet its specified delay requirement.
-
-We will model changing traffic arrivals and wireless channel conditions so that the controller has to make decisions based on the current network state.
-
-## 3. Proposed AI Architecture
-
-Our proposed approach is a cache-inspired agentic AI controller that combines memory, planning, reinforcement learning, and self-evaluation.
-
-The general workflow is:
-
-Network State → Cache Lookup → Strategy Selection → PPO Resource Allocation → Safety Check → Reflection → Cache Update
-
-The controller will work through the following steps.
-
-### Step 1: Network State Observation
-
-The controller first collects information about the current network conditions. This includes the number of active users, traffic demands, channel conditions, available resources, and current network performance.
-
-This information will be used to determine which resource allocation strategy is appropriate.
-
-### Step 2: Cache Lookup
-
-Before creating a new strategy, the agent checks whether a similar network condition has already been encountered.
-
-Our cache will store information such as:
-
-- Previous network states
-- Strategies used in those situations
-- Resource allocation decisions
-- Performance results
-- How recently and successfully a strategy was used
-
-If a similar network state is found, the controller may reuse a previously successful strategy. Otherwise, it will proceed with planning a new one.
-
-We also need to define how similar two network states must be before a cached strategy can be reused.
-
-### Step 3: Planning and Resource Allocation
-
-When the cache does not contain a suitable strategy, the agent will use its planning component to determine how the network resources should be prioritized.
-
-We plan to use Proximal Policy Optimization (PPO) for resource allocation. PPO is a reinforcement learning algorithm that learns which actions produce better rewards through interaction with an environment.
-
-The planning component will help guide the resource allocation process based on the current network conditions and service requirements.
-
-We will also implement a conventional PPO controller separately so that we can compare its performance against our agentic approach.
-
-### Step 4: Safety Verification
-
-Before applying the selected resource allocation, the controller will verify that the proposed decisions do not exceed the available bandwidth, power, or computing resources.
-
-If an allocation violates these constraints, it must be corrected or rejected.
-
-This is necessary because the AI should not be allowed to apply resource allocations that are physically infeasible.
-
-### Step 5: Reflection and Memory Update
-
-After applying an allocation, the agent will evaluate how well the decision performed.
-
-For example, it can check whether URLLC latency improved, whether throughput increased, and if the allocation used too many resources.
-
-Based on the results, the controller can update its cache and adjust which strategies are preferred in future situations.
-
-Through this process, we want the controller to improve how it handles changing network conditions instead of always relying on the same fixed policy.
-
-## 4. Implementation Plan
-
-The project will be implemented in Python. We will divide the development process into several stages.
-
-### Phase 1: Network Simulation
-
-First, we will create the simulation environment that represents our 6G network.
-
-The environment will model user traffic, wireless channel conditions, resource availability, and network performance.
-
-We also need to define how throughput, latency, and energy consumption are calculated. This is important because all three controllers must be evaluated using the same network model.
-
-### Phase 2: Baseline Controllers
-
-Once the simulation is working, we will implement two baseline controllers.
-
-**Rule-Based Controller**
-
-This controller will allocate resources using predefined rules. It gives us a simple reference point for evaluating the AI-based methods.
-
-**Conventional PPO Controller**
-
-This controller will use reinforcement learning to determine resource allocations. It will be trained on the simulation environment and evaluated using the same performance metrics.
-
-### Phase 3: Agentic AI Controller
-
-Next, we will implement our proposed controller.
-
-This involves adding the cache memory, strategy planning, safety checks, and reflection mechanism. PPO will be used as part of the resource allocation process.
-
-A major focus here is making sure that our agentic controller is meaningfully different from conventional PPO, especially in how it responds to changing network conditions.
-
-### Phase 4: Testing and Evaluation
-
-After implementing all three controllers, we will run experiments under different network conditions.
-
-Our planned test scenarios include:
-
-- Normal network traffic with relatively stable conditions
-- Increased traffic demand from one or more service classes
-- An unexpected change in traffic or service priorities that the controllers have not seen during training
-
-The third scenario is particularly important because we want to measure how quickly each controller can adapt to a new situation.
-
-We will use consistent simulation settings and random seeds to make the comparisons reproducible.
-
-### Phase 5: Analysis and Improvements
-
-After collecting the results, we will compare the performance of all three approaches.
-
-We also plan to perform an ablation experiment where the cache memory is disabled from our agentic controller.
-
-This should help us understand whether the memory component provides a measurable advantage, or if the performance improvements mainly come from PPO itself.
-
-## 5. Performance Metrics
-
-We will evaluate the controllers using the following metrics.
-
-| Metric | What We Want to Measure |
+| Candidate | Description |
 |---|---|
-| SLA Violation Rate | How often the network fails to meet URLLC latency requirements |
-| Network Throughput | The total amount of data successfully transmitted |
-| Energy Efficiency | How efficiently network resources and energy are being used |
-| Adaptation Performance | How well the controller responds when network conditions change |
-| Decision Latency | How much time the controller takes to make a resource allocation decision |
+| PPO | The action generated by our previously trained PPO model |
+| Demand | Allocates resources based on the observed traffic arrivals and queue sizes |
+| Memory | Actions previously applied under similar network conditions |
 
-We will also examine the tradeoff between network performance and computational overhead.
+The demand candidate distributes bandwidth, power and compute resources in proportion to the observed arrivals and queues of each service class. If URLLC is already experiencing excessive delay or SLA violations, its share is doubled before normalization.
 
-Even if the agentic controller produces better allocations, we still need to determine whether the additional planning and memory operations are worth the extra decision time.
+#### Action Scoring
 
-## 6. Research Hypotheses
+Each candidate is evaluated using a heuristic score based on the current resource demand and past experiences.
 
-We want to test two main hypotheses through our simulation.
+The score considers the total resource share allocated to each service class and its current network pressure. Network pressure is determined using queue sizes and traffic arrivals, with URLLC delay and SLA violations also included for URLLC.
 
-**Hypothesis 1:** The agentic AI controller will adapt more effectively than fixed rule-based allocation and conventional PPO when unexpected network conditions occur.
+The following weights are used:
 
-**Hypothesis 2:** Using cache-based memory will help reduce repeated planning and improve decision efficiency when the controller encounters similar network situations.
+| Service Class | Weight |
+|---|---:|
+| URLLC | 2.0 |
+| eMBB | 1.0 |
+| mMTC | 0.2 |
 
-These are our expected outcomes, but the actual results will depend on the experiments. We will evaluate whether the simulation supports these hypotheses.
+A small additional score is given for utilizing available resources when there is demand.
 
-## 7. Expected Results
+The memory component adds a similarity-weighted average of past rewards for experiences whose actions are within a distance of 0.15 from the candidate action.
 
-By the end of the project, we aim to have a working simulation that allows us to compare three different network resource allocation methods.
+Observation similarity is calculated as:
 
-The results will be presented through graphs showing:
+`similarity = 1 / (1 + observation_distance)`
 
-- Training reward or network utility across episodes
-- URLLC SLA violation rates
-- Overall network throughput
-- Performance before and after an unexpected network change
-- Decision latency and computational overhead
-- Performance with and without the cache memory
+The memory contribution has a weight of 1.0. The candidate with the highest combined score is selected.
 
-Our main goal is to determine whether the additional planning, memory, and reflection capabilities of agentic AI provide a meaningful advantage over conventional reinforcement learning.
+It is important to distinguish this score from the actual reward function used by the simulation. The planning score is manually defined, while the environment reward accounts for throughput, URLLC SLA violations, energy consumption and queue growth.
 
-We also want to identify any limitations, particularly situations where the agentic controller may introduce unnecessary computational costs or fail to improve performance.
+#### Resource Allocation Verification
 
-## 8. Project Timeline
+The selected action goes through the following safety checks before being applied:
 
-| Milestone | Date |
-|---|---|
-| Project Proposal | October 15, 2026 |
-| Progress Presentation | November 17, 2026 |
-| Final Report and Code Submission | December 13, 2026 |
-| Final Project Presentation | December 15, 2026 |
+- All 9 action values are clipped between 0 and 1.
+- If the allocation fractions for a resource add up to more than 1, they are scaled down to meet the resource budget.
+- The previous compute allocation is maintained unless the current step allows a compute update.
 
-## 9. Project Deliverables
+Compute allocation can only be updated once every 10 steps, which is the same constraint used in our earlier implementations.
 
-The final project will include:
+#### Experience Memory
 
-- Python network simulation environment
-- Rule-based resource allocation controller
-- Conventional PPO controller
-- Cache-inspired agentic AI controller
-- Experiment configurations and evaluation scripts
-- Performance comparison graphs
-- Final project report
-- Instructions for running and reproducing the experiments
+Each memory entry stores the following information:
 
-## Simulation Environment (Phase 1 Implementation)
+- Observation consisting of 22 values
+- Applied action consisting of 9 resource allocation fractions
+- Reward and throughput
+- URLLC delay and SLA violation fraction
+- Energy consumption
+- Step number
 
-This section describes the network simulation that is implemented so far. PPO and the agentic controller are not implemented yet.
+The memory can hold up to 500 experiences. Once the capacity is reached, the oldest experience is removed when a new one is added.
 
-### Files
+The memory settings are defined under `agentic` in `config.json`.
 
-| File | Purpose |
-|---|---|
-| `network_env.py` | The `NetworkEnv` Gymnasium environment |
-| `run_baseline.py` | Fixed allocation baseline, prints results and saves them under `results/` |
-| `config.json` | All simulation parameters, including the random seed |
-| `tests/test_network_env.py` | Correctness tests |
-| `requirements.txt` | Dependencies with versions |
+| Parameter | Value |
+|---|---:|
+| memory_capacity | 500 |
+| top_k | 5 |
+| memory_weight | 1.0 |
+| action_match | 0.15 |
+| max_obs_distance | 2.0 |
 
-### How to run
+In our current implementation, memory is cleared at the beginning of every episode. This means the controller can only retrieve experiences from the current 200-step episode.
+
+#### Agentic Controller Without Memory
+
+To understand whether memory actually improves the controller, we also implemented a version with memory disabled. Everything else remains the same, but the controller only chooses between the PPO and demand candidates.
+
+This allows us to evaluate the contribution of memory separately from the rest of the agentic decision making process.
+
+The approximate number of times each candidate was selected per 200-step episode is shown below.
+
+| Controller | PPO | Demand | Memory |
+|---|---:|---:|---:|
+| Agentic | 8 | 1.5 | 190 |
+| Agentic without memory | 193 | 7 | N/A |
+
+With memory enabled, the controller relies heavily on previously applied actions. Without memory, most of the selected actions come directly from PPO.
+
+### How to Run It
+
+#### Environment Setup
+
+If the environment has not already been set up:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python run_baseline.py --scenario normal
+```
+
+#### Run All Tests
+
+```bash
 .venv/bin/python -m pytest tests
 ```
 
-`--scenario` can be `normal`, `urllc_surge`, or `channel_degradation`. `--seed` overrides the seed in `config.json`.
+There are currently 91 passing tests.
 
-### Default parameters
-
-| Parameter | Value |
-|---|---|
-| Users | 4 URLLC, 10 eMBB, 6 mMTC (configurable) |
-| Total bandwidth | 120 MHz |
-| Total transmit power | 1 W (30 dBm) |
-| Edge server capacity | 40e9 CPU cycles/s |
-| CPU cycles per bit | URLLC 500, eMBB 100, mMTC 200 |
-| Noise | -174 dBm/Hz plus a 7 dB noise figure |
-| Step length / episode length | 10 ms / 200 steps |
-| Compute update interval | every 10 steps |
-| URLLC delay target | 10 ms |
-
-These are starting values that we chose so the network is loaded but not hopeless. They are not taken from a standard or from the WirelessAgent paper, and they may change after PPO testing.
-
-### Actions and observations
-
-The action is 9 numbers between 0 and 1. The first three are bandwidth fractions for URLLC, eMBB, and mMTC, the next three are power fractions, and the last three are edge compute fractions. If the three fractions of a resource add up to more than 1, they are divided by their sum. If they add up to 1 or less they are used as they are, so a controller can leave resources unused.
-
-The compute fractions are only applied on steps 0, 10, 20, and so on. On other steps the compute part of the action is ignored and the last compute split is kept.
-
-The observation has 22 values: arrivals last step per class (3), queue sizes per class (3), average channel gain per class (3), throughput last step per class (3), average delay last step per class (3), URLLC violation fraction (1), current compute split (3), a flag that is 1 when the next action is allowed to change compute (1), time until the next compute update (1), and energy used last step (1). Everything is normalized and clipped to the range 0 to 5. The controller only sees measured values, so it is not told when a scenario change is coming.
-
-### Channel and throughput
-
-Each user gets a random distance from the base station between 50 m and 400 m at reset. The channel gain is
-
-`gain_dB = -(128.1 + 37.6 * log10(d_km) + shadowing_dB + extra_loss_dB)`
-
-Shadowing is log-normal with a 6 dB standard deviation and it changes slowly over time using a first-order autoregressive update with correlation 0.95 per step. There is no fast fading, interference, or mobility.
-
-Within a class, bandwidth and power are split equally between the active users. A user is active when it has data in its queue. The rate of a user is
-
-`R = B * log2(1 + SNR)`, with `SNR = P * gain / (N0 * NF * B)`
-
-where `B` and `P` are the user's share of bandwidth (Hz) and power (W), and `N0 * NF` is the noise density in W/Hz. If `B` or `P` is zero the rate is zero. This is the ideal Shannon rate, not a real physical layer with coding and modulation limits.
-
-### Traffic
-
-Each step, each user is switched on with a probability `active_prob`, and if it is on it generates a Poisson number of fixed-size packets.
-
-| Class | Packet size | Mean packets per step | On probability | Mean rate per user |
-|---|---|---|---|---|
-| URLLC | 1000 bits | 10 | 1.0 | 1 Mbps |
-| eMBB | 12000 bits | 15 | 1.0 | 18 Mbps |
-| mMTC | 1000 bits | 2 | 0.2 | 0.04 Mbps |
-
-Arrivals go into a per-user queue. Whatever is not served in a step stays in the queue. The queues have no size limit and no packets are dropped.
-
-### Edge computing
-
-A class with compute allocation `C` cycles/s can process `C * dt / cycles_per_bit` bits in one step. We assume every bit has to be both transmitted and processed in the same step to count as served. So for each user
-
-`served = min(queue, radio_capacity, compute_share)`
-
-The class compute capacity is shared between its users in proportion to how much each one could send over the air. This is a simplification. A real system would have separate radio and compute queues, and the two stages would add delay one after the other. We combined them into one bottleneck to keep the model easy to follow.
-
-### Latency
-
-The delay of a user is estimated as
-
-`delay = fixed_delay + queue / service_rate`
-
-where `queue` is the backlog including this step's arrivals, `service_rate` is the smaller of the radio and compute capacity in bits/s, and `fixed_delay` is 1 ms. This is the time needed to drain the current backlog at the current service rate. It is a simplified estimate and not an exact packet-level end-to-end delay. The estimate is capped at 100 ms so it stays finite when a user gets no service at all, which means the reported average URLLC delay saturates at 100 ms under heavy overload.
-
-A URLLC user violates the SLA in a step if its delay estimate is above 10 ms. We report the average URLLC delay and the fraction of URLLC users in violation.
-
-### Energy
-
-`energy = transmit_power_used * dt + cycles_processed * energy_per_cycle`
-
-Transmit power counts only for classes that had an active user and a nonzero band in that step. CPU energy counts only for cycles that actually processed data. Energy efficiency is total bits served divided by total energy.
-
-The default `energy_per_cycle` is 2e-11 J. We picked this value so that a fully loaded server costs about the same energy per step (8 mJ) as full transmit power (10 mJ), which makes both parts matter in the tradeoff. A real server would use much more energy per cycle, so this number should not be read as a hardware measurement.
-
-### Reward
-
-`reward = 1.0 * throughput_term - 2.0 * sla_term - 0.2 * energy_term - 0.5 * queue_term`
-
-- `throughput_term` is bits served divided by the average offered load per step, so it is about 1 when the network keeps up with demand.
-- `sla_term` is the fraction of URLLC users above the delay target, from 0 to 1.
-- `energy_term` is energy used divided by the most energy a step can cost, from 0 to 1.
-- `queue_term` is the total queue divided by 10 steps worth of average traffic, capped at 1.
-
-All terms are unitless and roughly between 0 and 1, so the weights show the priorities directly. The SLA weight is the largest because URLLC delay is our main constraint. The energy weight is kept small on purpose. If it were close to the throughput weight, the best policy would be to switch everything off. These weights are a starting point and will be tuned when we train PPO.
-
-### Scenarios
-
-- `normal` uses the default traffic and channel model.
-- `urllc_surge` multiplies the URLLC packet rate by 4 starting at step 100.
-- `channel_degradation` adds 10 dB of extra loss to a random half of the users starting at step 100.
-
-### Fixed baseline results (seed 42)
-
-The baseline always uses bandwidth and power fractions of 0.15 / 0.75 / 0.05 and compute fractions of 0.15 / 0.60 / 0.05 for URLLC / eMBB / mMTC.
-
-| Scenario | Avg throughput (Mbps) | Avg URLLC delay (ms) | URLLC SLA violation rate | Total energy (J) | Energy efficiency (Mbit/J) |
-|---|---|---|---|---|---|
-| normal | 176.15 | 4.31 | 0.0 % | 2.635 | 133.7 |
-| urllc_surge | 172.83 | 41.58 | 50.0 % | 2.690 | 128.5 |
-| channel_degradation | 155.67 | 6.37 | 5.9 % | 2.553 | 122.0 |
-
-### Tests
-
-`tests/test_network_env.py` has 16 tests covering a full episode, the Gymnasium interface, the Stable-Baselines3 environment checker, the three resource budgets, nonnegative and finite values, reproducibility with a seed, the traffic surge, and the effect of a worse channel. The SB3 checker passes with one warning that recommends an action range of -1 to 1. We kept 0 to 1 because the actions are resource fractions.
-
-### Libraries
-
-| Library | Version |
-|---|---|
-| Python | 3.14 |
-| numpy | 2.5.4 |
-| gymnasium | 1.4.0 |
-| stable-baselines3 | 2.9.2 |
-| matplotlib | 3.11.2 |
-| torch (installed with stable-baselines3) | 2.15.0 |
-| pytest | 9.2.0 |
-
-## Conventional PPO Controller (Phase 2, Part 1)
-
-This section covers the first part of the PPO work. It is a plain PPO baseline with no memory, planning, or LLM component, so that we can compare it fairly with the agentic controller later.
-
-### How PPO interacts with the network
-
-PPO (Proximal Policy Optimization) learns by trial and error. We use the implementation from Stable-Baselines3 with its standard `MlpPolicy`, which is a small fully connected neural network. Every 10 ms step works like this.
-
-- **State.** PPO reads the 22 observation values from `NetworkEnv` (arrivals, queues, channel quality, last step's throughput and delay, the current compute split, and the compute update flag).
-- **Action.** The network outputs 9 numbers between 0 and 1, the bandwidth, power, and compute fractions for URLLC, eMBB, and mMTC. These go through the same budget checks in `NetworkEnv.step()` as every other controller, so PPO cannot exceed a resource budget.
-- **Reward.** The environment returns the reward described above (throughput minus penalties for URLLC violations, energy, and queues).
-
-PPO collects 1024 steps of experience with its current policy, then updates the neural network so that actions which led to higher reward become more likely, and repeats. During training the actions include random exploration noise. During evaluation we use the deterministic action (the mean of the policy) instead.
-
-### Training setup
-
-| Setting | Value |
-|---|---|
-| Scenario | normal |
-| Policy | MlpPolicy |
-| Learning rate | 0.0003 |
-| Discount factor gamma | 0.99 |
-| Rollout steps | 1024 |
-| Batch size | 64 |
-| Epochs per update | 10 |
-| Seed | 42 |
-| Device | CPU |
-| Training timesteps | 50,176 (250 episodes) |
-
-These are in the `ppo` block of `config.json`. Stable-Baselines3 always finishes a full rollout, so asking for 50,000 timesteps gives 49 rollouts of 1024 steps. No hyperparameter tuning has been done yet.
+#### Run the Final Evaluation
 
 ```bash
-.venv/bin/python train_ppo.py
+.venv/bin/python evaluate.py --final
 ```
 
-`train_ppo.py` trains the model, saves it to `models/ppo_normal.zip`, loads it again, and runs one evaluation episode. Every 5000 training steps it also evaluates the current policy on a separate environment using seeds 1042, 1043, and 1044, which training never uses.
+The following files are generated under `results/final/`:
 
-| Output | Content |
-|---|---|
-| `models/ppo_normal.zip` | Trained model |
-| `results/ppo_training.csv` | Reward of every training episode and the average of the last 10 episodes |
-| `results/ppo_eval.csv` | Periodic evaluation reward, throughput, URLLC delay, violation rate, and energy |
-| `results/ppo_training.png` | Training graph |
+- `comparison_summary.csv`
+- `comparison_episodes.csv`
+- `adaptation_steps.csv`
+- `adaptation_windows.csv`
+- `agentic_choice_counts.csv`
 
-### Initial results
-
-Training took about 32 seconds. The average training episode reward went from about -465 over the first 10 episodes to about +30 over the last 10. The evaluation reward went from -101 at 5,000 steps to +76 at 50,000 steps.
-
-One evaluation episode with the saved and reloaded model (seed 1042) gave
-
-| Metric | Value |
-|---|---|
-| Episode reward | 76.81 |
-| Average throughput | 171.40 Mbps |
-| Average URLLC delay | 1.99 ms |
-| URLLC SLA violation rate | 0.0 % |
-| Total energy | 2.741 J |
-
-This is an initial training run, not a finished model. The reward was still rising when training stopped, and on the same seed the fixed baseline still scores higher (reward about 150). The full comparison, tuning, and the surge and degradation scenarios are the next task.
-
-### Notes for the comparison
-
-- **The fixed baseline leaves capacity unused.** It allocates 95 % of bandwidth, 95 % of power, and 80 % of compute. PPO is free to use 100 %. We left the baseline results unchanged for now, but the comparison should account for this, for example by also running a fixed controller that uses the full budgets.
-- **Training and evaluation rewards are not the same thing.** Training rewards include exploration noise, so they are lower than the deterministic evaluation rewards at the same point in training.
-- **Reward check.** A controller that uses no resources gets about -498 per episode, compared with +120 for the fixed baseline, so PPO cannot score well by saving energy. The energy term can change the reward by at most 40 per episode.
-- **Delay cap.** The 100 ms cap on the delay estimate does not enter the reward, because the reward only uses whether each URLLC user is above the 10 ms target. How bad an overload is shows up through the queue term and the lost throughput. Two limits remain. The queue term stops growing once the total queue is above 10 steps of traffic, and URLLC queues are a small part of that total. We did not change this because PPO trained fine in the normal scenario, but it may matter for the surge scenario.
-- **Action range.** Actions are between 0 and 1, and Stable-Baselines3 clips the policy output into that range. The trained policy currently pushes several outputs to the limit of 1 and relies on the environment to scale them down. It works, but it is something to look at during tuning.
-
-### PPO tests
-
-`tests/test_ppo.py` has 9 tests that run a short training and check that PPO initializes, trains, predicts 9 valid action values, respects the resource budgets, saves and loads, completes an episode after loading, and produces only finite values. Together with the environment tests there are 25 tests.
-
-## PPO Evaluation (Phase 2, Part 2)
-
-This section summarizes the longer PPO training and the comparison with the fixed controllers. The full write-up with all tables is in `results/midreview_summary.md`.
-
-### Training configurations
-
-All runs use the normal scenario, seed 42, and the hyperparameters listed in the previous section. Each run is about 200,000 timesteps and is defined under `ppo_runs` in `config.json`.
-
-| Run | Change | Purpose | Best validation reward |
-|---|---|---|---|
-| Initial | 50,176 steps | First model from Part 1 | 75.7 |
-| `ppo_a` | Same settings, 200,704 steps | Check whether more training is enough | 82.8 |
-| `ppo_b` | `log_std_init = -1` | Start with less exploration noise so fewer actions get clipped at 0 and 1 | 128.2 |
-| `ppo_c` | `ppo_b` plus actions rescaled from -1 to 1 | Start from a 50 % allocation instead of 0 | 117.2 |
-
-The validation reward is the average over seeds 1042 to 1044 with deterministic actions. The policy with the best validation reward during each run is saved as `models/<run>_normal_best.zip`. `evaluate.py` picks the run with the highest validation reward, which is `ppo_b`. The initial model is still in `models/ppo_normal.zip`.
-
-The initial model was behind the fixed controller because its URLLC and eMBB outputs were stuck above the action limit of 1. After clipping, URLLC got about 47 % of the bandwidth and eMBB lost throughput. More training alone (`ppo_a`) did not fix it. Starting with less exploration noise did.
+#### Generate the Final Graphs
 
 ```bash
-.venv/bin/python train_ppo.py --run ppo_b
+.venv/bin/python make_graphs.py --final
+```
+
+The graphs are saved under `results/final/graphs/`:
+
+- `fig1_learning_and_eval_reward.png`
+- `fig2_sla_violation.png`
+- `fig3_throughput.png`
+- `fig4_adaptation_unseen_change.png`
+
+The earlier mid-review evaluation can still be reproduced using:
+
+```bash
 .venv/bin/python evaluate.py
 .venv/bin/python make_graphs.py
 ```
 
-### Comparison setup
+These commands save their results under `results/`.
 
-- Three controllers. The original fixed controller, a full-budget fixed controller with the same proportions scaled to use 100 % of each resource, and PPO (`ppo_b`).
-- Three scenarios. Normal, URLLC surge, and channel degradation.
-- Ten test seeds, 3000 to 3009, which were not used for training or model selection. The same seed gives every controller the same traffic and channel.
-- Metrics. Throughput, URLLC delay, URLLC SLA violation rate, energy, energy efficiency, episode reward, final queue sizes, and decision time per action.
+### Final Comparison Setup
 
-### Main results (mean over 10 test seeds)
+For our final evaluation, we compared five different controllers under the same network conditions.
 
-| Scenario | Controller | Throughput (Mbps) | URLLC delay (ms) | SLA violation (%) | Efficiency (Mbit/J) | Reward |
-|---|---|---|---|---|---|---|
-| Normal | Fixed (original) | 178.7 | 4.53 | 0.7 | 135.0 | 119.1 |
-| Normal | Fixed (full budget) | 179.5 | 3.88 | 0.6 | 130.6 | 123.4 |
-| Normal | PPO | 175.3 | 2.30 | 0.1 | 139.5 | 104.7 |
-| URLLC surge | Fixed (original) | 180.2 | 40.66 | 50.6 | 132.6 | -88.0 |
-| URLLC surge | Fixed (full budget) | 182.7 | 22.82 | 50.0 | 128.2 | -77.3 |
-| URLLC surge | PPO | 169.9 | 4.20 | 0.4 | 124.4 | 85.1 |
-| Channel degradation | Fixed (original) | 167.1 | 8.80 | 7.5 | 128.4 | 66.0 |
-| Channel degradation | Fixed (full budget) | 168.3 | 7.96 | 7.2 | 124.4 | 70.3 |
-| Channel degradation | PPO | 161.6 | 3.48 | 3.3 | 131.5 | 68.8 |
+| Controller | Description |
+|---|---|
+| Fixed | Original rule-based resource allocation controller |
+| Fixed (full budget) | Same fixed allocation proportions but uses 100% of each resource budget |
+| PPO | Conventional trained PPO controller using Stable-Baselines3 |
+| Agentic | PPO with candidate planning, verification, memory and reflection |
+| Agentic without memory | Same agentic controller with memory disabled |
 
-PPO is behind the fixed controllers in normal traffic, far ahead in the URLLC surge, and about equal in channel degradation. Standard deviations, queue sizes, and the before and after windows of the adaptation experiment are in `results/midreview_summary.md` and the CSV files.
+We evaluated all five controllers under three network scenarios.
 
-Decision time was about 0.067 ms per action for PPO and about 0.00004 ms for the fixed controllers on our laptop. These values depend on the computer.
+| Scenario | Network Conditions |
+|---|---|
+| Normal traffic | Network operates under normal traffic conditions |
+| URLLC surge | URLLC traffic increases to 4 times its normal level at step 100 |
+| Channel degradation | Half of the users experience a 10 dB reduction in channel quality at step 100 |
 
-### Known limitations
+Each controller was evaluated using 10 test seeds ranging from 3000 to 3009. None of these seeds were used during PPO training or model selection.
 
-- PPO gives mMTC no bandwidth, so mMTC traffic is not served. The reward does not notice because mMTC is about 0.1 % of the traffic.
-- During the surge PPO moves power to URLLC but also leaves about a quarter of the bandwidth unused, which hurts eMBB.
-- Each configuration was trained once with a single seed, and `ppo_b` was still improving when training stopped.
+For a given seed, every controller experiences the exact same traffic arrivals and channel conditions. All controllers also go through the same evaluation code.
 
-### Evaluation tests
+Decision time is measured around action selection and reflection, excluding the execution time of the network simulation itself. These measurements depend on the computer running the evaluation.
 
-`tests/test_evaluation.py` adds 10 tests. They check the full-budget controller, that all controllers get identical traffic for the same seed, that PPO respects the budgets in all three scenarios, that the summary CSV matches the per-episode data, and that the window averages match the step data. There are 35 tests in total.
+The reward function remains unchanged across all controllers. It rewards throughput and penalizes URLLC delays exceeding the 10 ms SLA, energy consumption and queue growth.
 
-## 10. References
+### Final Results
 
-T. Jingwen et al., "WirelessAgent: Large language model agents for intelligent wireless networks," China Communications, vol. 23, no. 3, pp. 265-285, March 2026.
+The following tables show the mean and standard deviation across the 10 test seeds. Energy and decision time are reported using their mean values only.
 
-This paper will serve as our primary technical reference for developing the agentic AI architecture. We will also document any additional libraries, frameworks, or external code used during implementation.
+#### Normal Traffic
 
-### References used for the simulation environment
+| Controller | Throughput (Mbps) | URLLC Delay (ms) | SLA Violation (%) | Energy (J) | Energy Efficiency (Mbit/J) | Episode Reward | Decision Time (ms/step) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed | 178.69 ± 3.73 | 4.53 ± 0.30 | 0.65 ± 0.98 | 2.65 | 134.97 ± 2.03 | 119.14 ± 21.46 | ~0.00 |
+| Fixed (full budget) | 179.53 ± 3.43 | 3.88 ± 0.29 | 0.56 ± 0.87 | 2.75 | 130.59 ± 1.82 | 123.39 ± 20.29 | ~0.00 |
+| PPO | 175.30 ± 5.26 | 2.30 ± 0.15 | 0.10 ± 0.28 | 2.51 | 139.51 ± 2.53 | 104.71 ± 25.95 | 0.06 |
+| Agentic | 171.65 ± 5.39 | 2.06 ± 0.06 | 0.04 ± 0.08 | 2.72 | 126.37 ± 3.56 | 84.40 ± 24.90 | 0.25 |
+| Agentic without memory | 174.41 ± 4.96 | 2.30 ± 0.17 | 0.15 ± 0.26 | 2.54 | 137.12 ± 2.24 | 99.09 ± 20.93 | 0.10 |
 
-- WirelessAgent paper, https://arxiv.org/abs/2505.01074, and its repository, https://github.com/jwentong/WirelessAgent_R1. We used the general idea of slicing bandwidth between service types based on channel quality and Shannon rates. No code or parameter values were copied from the repository.
-- Gymnasium documentation, "Create a Custom Environment", https://gymnasium.farama.org/introduction/create_custom_env/. Used for the structure of `reset()`, `step()`, and the spaces.
-- Stable-Baselines3 environment checker, https://stable-baselines3.readthedocs.io/en/master/common/env_checker.html. Used to check the environment.
-- 3GPP TR 36.814, "Further advancements for E-UTRA physical layer aspects", Annex A.2, https://www.3gpp.org/ftp/Specs/archive/36_series/36.814/. Source of the macro cell path loss formula `128.1 + 37.6 * log10(d_km)`.
-- Stable-Baselines3 PPO documentation, https://stable-baselines3.readthedocs.io/en/master/modules/ppo.html. Used for the PPO model, its hyperparameters, and saving and loading.
-- Stable-Baselines3 callbacks documentation, https://stable-baselines3.readthedocs.io/en/master/guide/callbacks.html. Used for the evaluation callback in `train_ppo.py`.
-- Stable-Baselines3 Monitor wrapper, https://stable-baselines3.readthedocs.io/en/master/common/monitor.html. Used to record training episode rewards.
-- Stable-Baselines3 custom policy documentation, https://stable-baselines3.readthedocs.io/en/master/guide/custom_policy.html. Used for the `log_std_init` policy setting.
-- Stable-Baselines3 reinforcement learning tips, https://stable-baselines3.readthedocs.io/en/master/guide/rl_tips.html. Source of the advice to rescale actions to the range -1 to 1, which we tested in run `ppo_c`.
-- Gymnasium `ActionWrapper`, https://gymnasium.farama.org/api/wrappers/action_wrappers/. Used for the small action rescaling wrapper in `train_ppo.py`.
+Under normal traffic conditions, the agentic controller achieved the lowest URLLC delay and SLA violation rate. However, the fixed full budget controller achieved the highest overall reward, while PPO achieved the highest energy efficiency.
+
+#### URLLC Surge
+
+| Controller | Throughput (Mbps) | URLLC Delay (ms) | SLA Violation (%) | Energy (J) | Energy Efficiency (Mbit/J) | Episode Reward | Decision Time (ms/step) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed | 180.17 ± 4.43 | 40.66 ± 4.26 | 50.56 ± 0.83 | 2.72 | 132.57 ± 2.40 | -88.02 ± 17.93 | ~0.00 |
+| Fixed (full budget) | 182.66 ± 4.26 | 22.82 ± 2.11 | 49.96 ± 1.26 | 2.85 | 128.19 ± 2.23 | -77.28 ± 18.12 | ~0.00 |
+| PPO | 169.87 ± 4.50 | 4.20 ± 0.20 | 0.42 ± 0.51 | 2.73 | 124.35 ± 2.36 | 85.10 ± 18.16 | 0.06 |
+| Agentic | 167.97 ± 4.99 | 3.58 ± 0.08 | 0.24 ± 0.39 | 2.83 | 118.83 ± 2.59 | 75.26 ± 18.64 | 0.25 |
+| Agentic without memory | 169.21 ± 4.24 | 4.08 ± 0.15 | 0.49 ± 0.50 | 2.75 | 123.08 ± 1.90 | 81.87 ± 14.82 | 0.10 |
+
+This scenario shows the biggest difference between fixed and adaptive resource allocation. Even when the fixed controller uses its entire resource budget, it cannot adjust its allocation proportions to handle the increase in URLLC traffic.
+
+Both PPO and the agentic controllers maintain a positive episode reward, while both fixed controllers receive a negative reward. The agentic controller achieves the lowest URLLC delay of 3.58 ms and an SLA violation rate of 0.24%, although PPO still achieves a higher overall reward.
+
+#### Channel Degradation
+
+| Controller | Throughput (Mbps) | URLLC Delay (ms) | SLA Violation (%) | Energy (J) | Energy Efficiency (Mbit/J) | Episode Reward | Decision Time (ms/step) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fixed | 167.12 ± 8.19 | 8.80 ± 3.92 | 7.51 ± 5.48 | 2.60 | 128.42 ± 4.63 | 65.99 ± 30.07 | ~0.00 |
+| Fixed (full budget) | 168.32 ± 8.11 | 7.96 ± 3.83 | 7.16 ± 5.32 | 2.70 | 124.41 ± 4.47 | 70.32 ± 29.19 | ~0.00 |
+| PPO | 161.56 ± 8.99 | 3.48 ± 1.33 | 3.33 ± 2.89 | 2.46 | 131.46 ± 4.90 | 68.78 ± 27.99 | 0.06 |
+| Agentic | 159.16 ± 8.39 | 2.82 ± 0.78 | 2.10 ± 2.06 | 2.64 | 120.59 ± 4.81 | 61.29 ± 25.84 | 0.25 |
+| Agentic without memory | 161.07 ± 8.99 | 3.37 ± 1.15 | 3.34 ± 2.82 | 2.48 | 129.79 ± 4.51 | 66.51 ± 26.60 | 0.10 |
+
+The agentic controller again achieves the lowest URLLC delay and SLA violation rate. However, similar to the previous two scenarios, this comes at the cost of lower throughput and energy efficiency compared to PPO.
+
+#### Reward Comparison Across Individual Seeds
+
+We also compared the episode reward against PPO for each individual test seed rather than just looking at the average reward.
+
+| Scenario | Agentic Wins Against PPO | Agentic Without Memory Wins Against PPO | Agentic Mean Reward Difference | Without Memory Mean Reward Difference |
+|---|---:|---:|---:|---:|
+| Normal traffic | 0/10 | 0/10 | -20.3 | -5.6 |
+| URLLC surge | 0/10 | 0/10 | -9.8 | -3.2 |
+| Channel degradation | 2/10 | 0/10 | -7.5 | -2.3 |
+
+The agentic controller only outperformed PPO in terms of overall reward on 2 of the 10 channel degradation seeds. This shows that the lower average reward is not just the result of one or two poorly performing episodes.
+
+### Adaptation to the URLLC Surge
+
+One of the main goals of this project was to evaluate how well the controllers adapt to changes in network conditions.
+
+To understand what happens when URLLC traffic suddenly increases, we divided the episode into three observation windows.
+
+- Before the surge (steps 80-99)
+- Immediately after the surge (steps 100-119)
+- Later in the episode (steps 150-199)
+
+The following results are averaged across the 10 test seeds.
+
+| Controller | Window | URLLC Delay (ms) | SLA Violation (%) | Throughput (Mbps) |
+|---|---|---:|---:|---:|
+| PPO | Before | 2.28 | 0.0 | 173.8 |
+| PPO | Immediately after | 6.30 | 1.2 | 164.7 |
+| PPO | Later | 5.95 | 0.6 | 172.5 |
+| Agentic | Before | 2.05 | 0.0 | 167.7 |
+| Agentic | Immediately after | 5.17 | 0.8 | 166.6 |
+| Agentic | Later | 5.07 | 0.3 | 173.5 |
+| Agentic without memory | Before | 2.19 | 0.0 | 172.1 |
+| Agentic without memory | Immediately after | 6.09 | 1.4 | 158.9 |
+| Agentic without memory | Later | 5.90 | 0.6 | 172.8 |
+
+Immediately after the surge, the agentic controller maintains a URLLC delay of 5.17 ms compared to 6.30 ms for PPO. It also maintains a lower SLA violation rate throughout the post-surge observation windows.
+
+Both fixed controllers reach approximately 100% SLA violation after the surge. During steps 150-199, the original fixed controller reaches a URLLC delay of approximately 88 ms, while the full budget fixed controller reaches approximately 52 ms. The simulator caps its delay estimate at 100 ms per user.
+
+These results show that simply increasing resource utilization is not enough to handle the surge if the allocation proportions remain fixed.
+
+![Adaptation to the URLLC Surge](results/final/graphs/fig4_adaptation_unseen_change.png)
+
+### What the Results Mean
+
+Going back to our original project proposal, we wanted to evaluate two main hypotheses.
+
+#### Hypothesis 1: Agentic AI adapts better to changing network conditions than fixed allocation and conventional PPO.
+
+**Result: Partially supported.**
+
+The agentic controller achieved the lowest URLLC delay and SLA violation rate across all three network scenarios. Both agentic implementations also performed significantly better than fixed allocation in handling the URLLC surge.
+
+However, when compared to PPO, the agentic controller had lower overall throughput, higher energy consumption, lower energy efficiency and lower episode reward in all three scenarios.
+
+What we are essentially seeing is a trade-off between overall network throughput and URLLC latency. Our agentic controller prioritizes URLLC more heavily, which improves its performance in terms of latency but does not necessarily improve overall network performance.
+
+#### Hypothesis 2: A cache-based memory reduces planning overhead and improves controller efficiency.
+
+**Result: Not supported by our current implementation.**
+
+With memory enabled, the controller achieved a lower overall reward than the version without memory in all three scenarios.
+
+| Controller | Decision Time (ms/step) |
+|---|---:|
+| PPO | 0.06 |
+| Agentic without memory | 0.10 |
+| Agentic | 0.25 |
+
+Rather than reducing decision time, retrieving and evaluating past experiences increased the decision time from approximately 0.10 ms to 0.25 ms per step.
+
+Another issue is that our memory is cleared at the beginning of every episode. One of the ideas from our original proposal was that the controller could remember similar network situations from the past and reuse those experiences.
+
+Since the current implementation does not retain experiences across episodes, that part of our original hypothesis has not been fully tested.
+
+Overall, adding memory improved URLLC latency and SLA performance but did not improve the reward or computational efficiency of the controller.
+
+### Limitations
+
+There are several limitations in our current implementation that help explain the results we obtained.
+
+**1. Memory does not persist across episodes**
+
+The controller starts every episode with an empty memory. It can reuse actions from earlier steps within an episode but cannot build up experience across multiple episodes.
+
+**2. The planning score is different from the actual reward function**
+
+The agentic controller ranks candidates using a manually defined heuristic rather than the actual environment reward. URLLC is weighted twice as heavily as eMBB in the heuristic, which causes the controller to favor actions that allocate more resources to URLLC.
+
+For one of our test seeds, the URLLC bandwidth allocation was approximately 40% with memory enabled compared to approximately 30% without memory. This additional allocation comes at the cost of eMBB throughput.
+
+**3. The demand candidate uses normalized observations**
+
+Traffic observations for each service class are normalized using that class's own average load. Because of this, the much smaller mMTC traffic can appear to have a similar demand to eMBB.
+
+PPO also provides almost no service to mMTC, causing its queue observation to remain at its maximum value. Together, these factors caused the demand candidate to allocate approximately 60% of the bandwidth to mMTC, which negatively affects the reward whenever that candidate is selected.
+
+**4. Memory scoring favors previously applied actions**
+
+The memory component adds past rewards to the scores of matching candidate actions, while untried actions receive a memory contribution of 0.
+
+This encourages the controller to repeat past actions when the stored rewards are positive. When rewards become negative, such as during the surge, it can instead discourage the controller from selecting those actions.
+
+**5. Limited service for mMTC users**
+
+The PPO controller and the agentic controller built on top of it provide almost no service to mMTC users. mMTC accounts for approximately 0.1% of the network traffic, and our reward function does not include a fairness term to encourage the controller to serve these users.
+
+**6. Training and simulation limitations**
+
+PPO was trained using a single training seed. Although our final evaluation uses 10 separate test seeds, we do not evaluate how different PPO training seeds would affect the results.
+
+Our simulator also uses Shannon-based rates, does not model interference or mobility and caps the delay estimate. Therefore, the absolute performance values should not be interpreted as the expected performance of a real 6G network.
+
+**7. Decision time measurements**
+
+The decision times for all controllers are relatively small and were measured on a single laptop. These measurements are useful for comparing our implementations on the same computer but do not represent universal execution times.
+
+### Tests
+
+As of our final implementation, all 91 tests pass.
+
+The main test files added for Phase 3 are:
+
+| Test File | What It Verifies |
+|---|---|
+| `tests/test_memory.py` | Experience storage, the 500-entry capacity limit, retrieval order, observation distance cutoff and invalid input handling |
+| `tests/test_agentic.py` | Valid resource allocation actions, resource budget constraints, compute update constraints, memory scoring and storing the actual applied action during reflection |
+| `tests/test_agentic_evaluation.py` | Consistency of the final evaluation files and identical traffic conditions across controllers using the same seed |
+
+To reproduce the test results:
+
+```bash
+.venv/bin/python -m pytest tests
+```

@@ -24,9 +24,9 @@ def fixed_action(cfg):
 
 def run_episode(env, action, seed, model=None, controller=None):
     #plays one full episode and keeps the per step numbers
-    #fixed action: pass the same action every step
-    #PPO: pass model=... and it picks the action from the observation
-    #agentic: pass controller=...; it is reset here, then select_action + reflect each step
+    #for a fixed controller pass the same action every step
+    #for PPO pass model and it picks the action from the observation
+    #for the agentic controller pass controller, it is reset here and then calls select_action and reflect each step
     if model is not None and controller is not None:
         raise ValueError("pass model or controller, not both")
 

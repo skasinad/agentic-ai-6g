@@ -138,7 +138,7 @@ def test_unsuccessful_experience_discouraged(controller):
 
 
 def test_outcomes_change_selected_action(controller):
-    #controlled test: swapping which action has the good outcome changes the choice
+    #controlled test where swapping which action has the good outcome changes the choice
     #use allocations far from the demand planner so action-matching does not blur the winner
     obs = make_obs(urllc_q=0.8, sla=0.4, can_update=1.0)
     action_a = np.array([0.1, 0.1, 0.8, 0.1, 0.1, 0.8, 0.1, 0.1, 0.8])
@@ -304,7 +304,7 @@ def test_no_redundant_sla_penalty(controller):
     perception = controller.perceive(obs)
     base = controller._score(action, perception, hits=[])
 
-    #reward already embeds the SLA penalty; viol=1 must not subtract another 2.0
+    #reward already includes the SLA penalty, so viol=1 must not subtract another 2.0
     hits = [({"obs": obs, "action": action, "reward": -1.5, "urllc_viol_frac": 1.0}, 0.0)]
     scored = controller._score(action, perception, hits=hits)
     expected = base + controller.memory_weight * (-1.5)
@@ -386,7 +386,7 @@ def test_unrelated_experiences_ignored(controller):
 
 
 def test_identical_obs_stronger_than_distant_positive(controller):
-    #same reward: distance 0 must contribute more than a distant match
+    #with the same reward, distance 0 must count more than a distant match
     action = np.array([0.4, 0.5, 0.1, 0.4, 0.5, 0.1, 0.4, 0.5, 0.1])
     reward = 2.0
     near = [({"action": action, "reward": reward}, 0.0)]
@@ -399,7 +399,7 @@ def test_identical_obs_stronger_than_distant_positive(controller):
 
 
 def test_distant_negative_smaller_penalty(controller):
-    #same negative reward: distant match must have a smaller-magnitude penalty
+    #with the same negative reward, a distant match must give a smaller penalty
     action = np.array([0.35, 0.55, 0.1, 0.35, 0.55, 0.1, 0.35, 0.55, 0.1])
     reward = -2.0
     near = [({"action": action, "reward": reward}, 0.0)]
@@ -411,7 +411,7 @@ def test_distant_negative_smaller_penalty(controller):
 
 
 def test_multiple_matches_similarity_discounted_average(controller):
-    #two matches: average of (sim * reward), then times memory_weight
+    #two matches give the average of sim * reward, then times memory_weight
     action = np.array([0.45, 0.45, 0.1, 0.45, 0.45, 0.1, 0.45, 0.45, 0.1])
     hits = [
         ({"action": action, "reward": 2.0}, 0.0),

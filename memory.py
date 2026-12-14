@@ -35,7 +35,7 @@ class ExperienceMemory:
         if not isinstance(step, (int, np.integer)) or int(step) < 0:
             raise ValueError("step must be a nonnegative integer")
 
-        #FIFO: drop the oldest entry when the cache is full
+        #first in first out, so the oldest entry is dropped when the cache is full
         if len(self.entries) >= self.capacity:
             self.entries.pop(0)
 

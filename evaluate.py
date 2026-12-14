@@ -1,6 +1,6 @@
 #compares controllers on seeds that were never used for training or model selection
-#midreview (default):  python evaluate.py
-#final comparison:     python evaluate.py --final
+#run  python evaluate.py  for the midreview comparison (the default)
+#run  python evaluate.py --final  for the final five controller comparison
 #every controller goes through the same run_episode and summarize code
 
 import argparse
@@ -206,7 +206,7 @@ def run_evaluation(cfg, controllers, seeds, outdir, write_model_selection=False,
                 for k in frac_keys:
                     window_rows[-1][k] = fracs[k][:, a:b + 1].mean()
 
-    #numeric episode metrics only; skip blank choice counts on non-agentic rows
+    #numeric episode metrics only, the choice counts are blank on non-agentic rows so they are skipped
     skip = {"scenario", "controller", "seed", "n_choice_ppo", "n_choice_demand", "n_choice_memory"}
     metrics = [k for k in ep_rows[0].keys() if k not in skip]
     sum_rows = []
@@ -218,7 +218,7 @@ def run_evaluation(cfg, controllers, seeds, outdir, write_model_selection=False,
                 vals = [r[m] for r in rows]
                 out[m + "_mean"] = float(np.mean(vals))
                 out[m + "_std"] = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
-            #keep the same columns for every controller; blank when not agentic
+            #keep the same columns for every controller and leave them blank when it is not agentic
             if rows and rows[0]["n_choice_ppo"] != "":
                 for key in ("n_choice_ppo", "n_choice_demand", "n_choice_memory"):
                     vals = [float(r[key]) for r in rows]
@@ -290,7 +290,7 @@ def main():
     if args.final:
         outdir = args.outdir if args.outdir is not None else FINAL_RESULTS
         controllers = build_final_controllers(cfg, ppo_best)
-        #keep midreview model_selection.csv untouched; only write selection into outdir if desired
+        #leave the midreview model_selection.csv alone, the final run does not rewrite it
         for r in sel_rows:
             r["selected"] = int(r["run"] == best_run)
         #fixed reference lines for the learning-curve plot are midreview-only
@@ -300,7 +300,7 @@ def main():
         out = run_evaluation(cfg, controllers, seeds, outdir,
                              write_model_selection=write_sel, sel_rows=sel_rows)
     else:
-        #default: original midreview evaluation, preserves previous workflow
+        #default is the original midreview evaluation so the old workflow still works
         outdir = args.outdir if args.outdir is not None else RESULTS
         ppo_first = PPO.load(os.path.join(MODELS, "ppo_normal.zip"), device="cpu")
         controllers = build_midreview_controllers(cfg, ppo_first, ppo_best)
